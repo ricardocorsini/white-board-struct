@@ -125,7 +125,7 @@ fn raw<'a>(request: &'a Request<'_>) -> Result<&'a [u8]> {
 fn header<'a>(request: &'a Request<'_>, key: &str) -> Result<&'a str> {
     request.headers().get(key).ok_or("Cabeçalho ausente.")?.to_str().map_err(message)
 }
-enum ExportFormat { Board, Png }
+enum ExportFormat { Board, Png, Svg }
 
 fn export_file(app: &AppHandle, request: &Request<'_>, format: ExportFormat) -> Result<bool> {
     let name = percent_decode_str(header(request, "x-board-name")?).decode_utf8().map_err(message)?;
@@ -134,6 +134,8 @@ fn export_file(app: &AppHandle, request: &Request<'_>, format: ExportFormat) -> 
         ExportFormat::Board => ("wbs", "Quadro WhiteboardStruct", "Exportar quadro"),
         ExportFormat::Png if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => ("png", "Imagem PNG", "Exportar imagem"),
         ExportFormat::Png => return Err("Imagem PNG inválida.".into()),
+        ExportFormat::Svg if std::str::from_utf8(bytes).is_ok_and(|s| s.starts_with("<svg ") && s.contains("xmlns=\"http://www.w3.org/2000/svg\"") && s.ends_with("</svg>")) => ("svg", "Imagem vetorial SVG", "Exportar SVG"),
+        ExportFormat::Svg => return Err("Imagem SVG inválida.".into()),
     };
     let choice = app.dialog().file().set_title(title).set_file_name(name.as_ref())
         .add_filter(label, &[extension]).blocking_save_file();
@@ -155,6 +157,10 @@ async fn export_board(app: AppHandle, request: Request<'_>) -> Result<bool> {
 #[tauri::command]
 async fn export_png(app: AppHandle, request: Request<'_>) -> Result<bool> {
     export_file(&app, &request, ExportFormat::Png)
+}
+#[tauri::command]
+async fn export_svg(app: AppHandle, request: Request<'_>) -> Result<bool> {
+    export_file(&app, &request, ExportFormat::Svg)
 }
 fn main() {
     #[cfg(target_os = "linux")]
@@ -179,7 +185,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![workspace_options, open_workspace, remember_workspace, boards::list_boards, boards::read_board,
-            boards::load_board, boards::write_board, export_board, export_png,
+            boards::load_board, boards::write_board, export_board, export_png, export_svg,
             activation::next_open_request, activation::read_open_request, activation::finish_open_request,
             recovery::list_drafts, recovery::read_draft, recovery::write_draft, recovery::remove_draft])
         .run(tauri::generate_context!()).expect("Falha ao iniciar WhiteboardStruct");

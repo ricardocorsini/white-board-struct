@@ -76,7 +76,7 @@ def check_presets(browser, url, output, capture=False):
         expect(page.locator(".doc-title small")).to_have_text("Salvo na pasta")
         page.reload()
         button(page, "Abrir biblioteca").click()
-        page.get_by_role("button", name=compile("Aula em três cenas")).click()
+        page.locator('.board-open').filter(has_text=compile("Aula em três cenas")).click()
         canvas = page.get_by_test_id("canvas")
         expect(canvas).to_be_visible()
         ink = canvas.locator('[data-kind="ink"]')

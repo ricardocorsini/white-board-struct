@@ -5,6 +5,15 @@ import { fromMinimap, minimapContent, minimapProjection, minimapRect, minimapSiz
 const figure = (id, x, y) => ({ id, kind: 'shape', x, y, w: 120, h: 60, shape: 'process', label: id, color: '#394ad0' });
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, `${a} versus ${b}`);
 
+test('equações participam do enquadramento com suas dimensões visíveis', () => {
+  const equation = { id: 'eq', kind: 'equation', x: -350, y: 900, w: 240, h: 80,
+    source: 'E=mc^2', size: 32, color: '#000000' };
+  const box = { x: -350, y: 900, w: 240, h: 80 };
+  assert.deepEqual(minimapContent([equation]), {
+    blocks: [{ kind: 'equation', box }], box, connectors: [],
+  });
+});
+
 test('projeção mantém a proporção e converte em ambos os sentidos no quadro distante', () => {
   const camera = { x: -7500, y: 1240, zoom: 1.25 };
   const viewport = minimapViewport(camera, { w: 1400, h: 850 });

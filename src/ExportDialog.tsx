@@ -5,7 +5,7 @@ import { planPng } from './png-size';
 import type { PngFrame } from './png-size';
 import { rasterScene, renderPng } from './scene';
 import { prepareBoardFonts } from './text-box';
-import { exportPng } from './storage';
+import { exportPng,exportSvg } from './storage';
 import { Modal, errorMessage } from './ui';
 
 const dimensions = (frame: PngFrame) =>
@@ -21,7 +21,7 @@ export function ExportDialog({ board, selected, onExportBoard, onExported, onClo
   onExported(): void;
   onClose(): void;
 }) {
-  const [format, setFormat] = useState<'wbs' | 'png'>('wbs');
+  const [format, setFormat] = useState<'wbs' | 'png' | 'svg'>('wbs');
   const [scope, setScope] = useState('board');
   const [scale, setScale] = useState<1 | 2>(1);
   const [margins, setMargins] = useState({ content: 16, scene: 0 });
@@ -38,7 +38,7 @@ export function ExportDialog({ board, selected, onExportBoard, onExported, onClo
   const margin = margins[marginKind];
 
   useEffect(() => {
-    if (format !== 'png' || fonts !== 'loading') return;
+    if (format === 'wbs' || fonts !== 'loading') return;
     let active = true;
     void prepareBoardFonts().then(() => {
       if (active) setFonts('ready');
@@ -49,7 +49,7 @@ export function ExportDialog({ board, selected, onExportBoard, onExported, onClo
   }, [format, fonts]);
 
   const prepared = useMemo(() => {
-    if (format !== 'png' || fonts !== 'ready') return {};
+    if (format === 'wbs' || fonts !== 'ready') return {};
     try {
       return { scene: rasterScene(board, namedScene ? { clip: namedScene.rect }
         : scope === 'selection' ? { selection: new Set(selected) } : undefined) };
@@ -59,7 +59,7 @@ export function ExportDialog({ board, selected, onExportBoard, onExported, onClo
   }, [board, selected, format, fonts, scope, namedScene]);
   const scene = prepared.scene;
   const box = scene?.box;
-  const plan = useMemo(() => box && planPng(box, scale, margin), [box, scale, margin]);
+  const plan = useMemo(() => box && (format==='svg'?{requested:{x:box.x-margin,y:box.y-margin,width:Math.max(1,Math.ceil(box.w+2*margin)),height:Math.max(1,Math.ceil(box.h+2*margin)),scale:1}}:planPng(box, scale, margin)), [box, scale, margin,format]);
   const frame = plan && (plan.reduced ? (reduced ? plan.reduced : undefined) : plan.requested);
 
   function clear() {
@@ -109,7 +109,11 @@ export function ExportDialog({ board, selected, onExportBoard, onExported, onClo
         const stem = namedScene ? fileStem(`${sceneIndex + 1} - ${namedScene.title} - ${board.title}`)
           : fileStem(board.title) + (scope === 'selection' ? ' - seleção' : '');
         const name = stem + '.png';
-        if (await exportPng(name, await png(scene, frame))) onExported();
+        if(format==='svg'){
+          const {renderSvg}=await import('./svg-export');
+          const graphic=await renderSvg(scene,frame,background,namedScene?.title??board.title,namedScene?`Cena ${sceneIndex+1} de ${board.title}`:scope==='selection'?`Seleção de ${board.title}`:`Quadro ${board.title}`);
+          if(await exportSvg(stem+'.svg',graphic))onExported();
+        }else if (await exportPng(name, await png(scene, frame))) onExported();
       }
     } catch (error) {
       setMessage(errorMessage(error));
@@ -122,12 +126,13 @@ export function ExportDialog({ board, selected, onExportBoard, onExported, onClo
   return <Modal title="Exportar quadro" onClose={() => { if (!working.current) onClose(); }}>
     <form className="export-form" aria-busy={busy} onSubmit={e => { e.preventDefault(); void perform('save'); }}>
       <label>Formato<select disabled={busy} value={format} onChange={e => {
-        setFormat(e.target.value === 'png' ? 'png' : 'wbs'); clear();
+        setFormat(e.target.value === 'png' ? 'png' : e.target.value==='svg'?'svg':'wbs'); clear();
       }}>
         <option value="wbs">Quadro editável (.wbs)</option>
         <option value="png">Imagem PNG (.png)</option>
+        <option value="svg">Imagem vetorial SVG (.svg)</option>
       </select></label>
-      {format === 'png' && <>
+      {format !== 'wbs' && <>
         <div className="export-options">
           <label>Alcance<select disabled={busy} value={scope} onChange={e => {
             setScope(e.currentTarget.value); clear();
@@ -139,11 +144,11 @@ export function ExportDialog({ board, selected, onExportBoard, onExported, onClo
                 <option key={saved.id} value={sceneValue(saved.id)}>{index + 1}. {saved.title}</option>)}
             </optgroup>}
           </select></label>
-          <label>Escala<select disabled={busy} value={scale} onChange={e => {
+          {format==='png'&&<label>Escala<select disabled={busy} value={scale} onChange={e => {
             setScale(e.target.value === '2' ? 2 : 1); clear();
           }}>
             <option value="1">1×</option><option value="2">2×</option>
-          </select></label>
+          </select></label>}
           <label>Margem<select disabled={busy} value={margin} onChange={e => {
             const value = Number(e.currentTarget.value);
             setMargins(previous => ({ ...previous, [marginKind]: value })); clear();
@@ -177,8 +182,8 @@ export function ExportDialog({ board, selected, onExportBoard, onExported, onClo
         <button type="button" className="btn secondary" disabled={busy} onClick={onClose}>Cancelar</button>
         {format === 'png' && <button type="button" className="btn outline" disabled={busy || !frame}
           onClick={() => void perform('copy')}>Copiar como imagem</button>}
-        <button type="submit" className="btn primary" disabled={busy || (format === 'png' && !frame)}>
-          {busy ? 'Preparando…' : format === 'png' ? 'Salvar PNG' : 'Exportar .wbs'}
+        <button type="submit" className="btn primary" disabled={busy || (format !== 'wbs' && !frame)}>
+          {busy ? 'Preparando…' : format === 'png' ? 'Salvar PNG' : format==='svg'?'Salvar SVG':'Exportar .wbs'}
         </button>
       </footer>
     </form>

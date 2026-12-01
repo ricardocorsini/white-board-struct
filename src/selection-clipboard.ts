@@ -44,6 +44,10 @@ export function pasteSelection(board: Board, fragment: Fragment, destination?: P
   const assetIds = new Map<string, string>();
   const assets = { ...board.assets };
   for (const [oldId, asset] of Object.entries(fragment.assets)) {
+    const existing=board.assets[oldId];
+    if(existing?.mime===asset.mime && existing.bytes.length===asset.bytes.length && existing.bytes.every((v,i)=>v===asset.bytes[i])){
+      assetIds.set(oldId,oldId);continue;
+    }
     const id = uid();
     assetIds.set(oldId, id);
     assets[id] = structuredClone(asset);

@@ -1,5 +1,6 @@
 import { bounds, edges } from './model.ts';
 import type { Bounds, Camera, Item, Point } from './model.ts';
+import { linePoints } from './edge-path.ts';
 
 export type ViewSize = Pick<Bounds, 'w' | 'h'>;
 export const minimapSize: ViewSize = { w: 224, h: 132 };
@@ -24,7 +25,9 @@ export function minimapContent(items: Item[]): Overview {
     bottom = Math.max(bottom, box.y + box.h);
     if (item.kind !== 'edge') blocks.push({ kind: item.kind, box });
   }
-  return { blocks, connectors: [...connectors.values()],
+  return { blocks, connectors: [...connectors.values()].flatMap(line => {
+    const p=linePoints(line);return p.slice(1).map((point,i):[Point,Point]=>[p[i],point]);
+  }),
     box: Number.isFinite(left) ? { x: left, y: top, w: right - left, h: bottom - top } : undefined };
 }
 

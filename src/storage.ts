@@ -9,7 +9,7 @@ export type Entry = { name: string; modified: number; size: number; revision: st
 export type OpenBoard = BoardDocument & {
   entry?: Entry; imported?: boolean; libraryId?: string; recovery?: DraftMeta; origin?: string;
 };
-export type LibraryEntry = Entry & { card?: Card };
+export type LibraryEntry = Entry & { card?: Card; readError?:string };
 export type Workspace = {
   id: string;
   label: string;
@@ -104,6 +104,10 @@ async function transaction<T>(
     });
   });
 }
+export const readLocalSetting=(key:string)=>transaction<unknown>('settings','readonly',(s,done)=>{
+  const request=s.get(key);request.onsuccess=()=>done(request.result);
+});
+export const writeLocalSetting=(key:string,value:unknown)=>transaction<void>('settings','readwrite',s=>{s.put(value,key);});
 const recent = () =>
   transaction<Recent | undefined>('settings', 'readonly', (s, done) => {
     const r = s.get('recent');
@@ -410,7 +414,7 @@ export async function listCards(space: Workspace): Promise<LibraryEntry[]> {
         try {
           return { ...e, card: cardFromPrefix(await space.read(e.name, true)) };
         } catch {
-          return e;
+          return {...e,readError:'Não foi possível ler este arquivo. Atualize a lista ou tente abri-lo para conferir o motivo.'};
         }
       }),
     );
@@ -455,4 +459,8 @@ export async function exportPng(name: string, image: Blob) {
   if (native())
     return call<boolean>('export_png', new Uint8Array(await image.arrayBuffer()), { 'x-board-name': encodeURIComponent(name) });
   return download(name, image);
+}
+export async function exportSvg(name:string,image:Blob){
+  if(native())return call<boolean>('export_svg',new Uint8Array(await image.arrayBuffer()),{'x-board-name':encodeURIComponent(name)});
+  return download(name,image);
 }

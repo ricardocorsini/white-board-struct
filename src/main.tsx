@@ -12,13 +12,14 @@ import { prepareBoardFonts } from './text-box';
 import { Editor } from './Editor';
 import { Setup, Library } from './Library';
 import type { OpenBoard, Workspace } from './storage';
+import {isTemplateFile,templateDocument} from './template-model';
 import './style.css';
 
 function App() {
   const [space, setSpace] = useState<Workspace>(),
     [setup, setSetup] = useState(true),
     [session, setSession] = useState<{ key: string; board: OpenBoard }>();
-  const open = (board: OpenBoard) => setSession({ key: uid(), board });
+  const open = (board: OpenBoard) => setSession({ key: uid(), board:board.entry&&isTemplateFile(board.entry.name)?templateDocument(board.board):board });
   const [message, setMessage] = useState<{ text: string; id: number } | null>(null);
   const notice = useCallback((text: string) => setMessage({ text, id: performance.now() }), []);
   useEffect(() => {

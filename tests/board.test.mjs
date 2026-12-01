@@ -51,7 +51,7 @@ test('uma aula produzida pela v0.1.0 mantém identidade, vínculos e mídia ao p
   assert.deepEqual(reopened.board, board);
   assert.deepEqual(reopened.camera, imported.camera);
   assert.notEqual(reopened.libraryId, imported.libraryId);
-  assert.deepEqual(cardFromPrefix(bytes), { title, count: 7, preview });
+  assert.deepEqual(cardFromPrefix(bytes), { title, count: 7, preview, id:board.id });
 });
 
 test('a biblioteca lista a amostra histórica usando somente o primeiro registro local do ZIP', async () => {
@@ -147,7 +147,7 @@ test('biblioteca lê apenas o prefixo do pacote e tolera prévia ausente', () =>
   const b = blank('Quadro A');
   const preview = 'data:image/png;base64,' + Buffer.from(png).toString('base64');
   const data = pack(b, initialCamera, preview);
-  assert.deepEqual(cardFromPrefix(data), { title: 'Quadro A', count: 0, preview });
+  assert.deepEqual(cardFromPrefix(data), { title: 'Quadro A', count: 0, preview, id:b.id });
   assert.equal(cardFromPrefix(data.slice(0, 21)), undefined);
 });
 

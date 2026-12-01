@@ -14,6 +14,19 @@ from zipfile import ZipFile
 from playwright.sync_api import expect, sync_playwright
 from clipboard_smoke import check_multiselect_clipboard, check_selection_clipboard
 from selection_smoke import check_area_selection
+from equation_smoke import check_equations
+from connections_smoke import check_connections
+from edge_styles_smoke import check_edge_styles
+from quick_step_smoke import check_quick_steps
+from board_search_smoke import check_board_search
+from library_filters_smoke import check_library_filters,check_library_folder_filters
+from flow_edit_smoke import check_flow_edit
+from flow_review_smoke import check_flow_review
+from flow_layout_smoke import check_flow_layout
+from svg_smoke import check_svg
+from templates_smoke import check_templates
+from picture_smoke import check_pictures
+
 from ruler_smoke import check_ruler
 
 from segment_eraser_smoke import check_segment_eraser
@@ -144,7 +157,7 @@ def run(browser, url, output):
         assert z.testzip() is None
 
     button(page, "Voltar para Meus quadros").click()
-    saved = page.get_by_role("button", name=re.compile("Aula de geometria"))
+    saved = page.locator('.board-open').filter(has_text=re.compile("Aula de geometria"))
     expect(saved).to_have_count(1)
     # Reabrir o aplicativo e confirmar a pasta/recarregamento da lista.
     page.reload()
@@ -175,7 +188,7 @@ def run(browser, url, output):
     button(portable, "Salvar").click()
     expect(portable.get_by_text("Salvo na pasta", exact=True)).to_be_visible()
     button(portable, "Voltar para Meus quadros").click()
-    expect(portable.get_by_role("button", name=re.compile("Aula de geometria"))).to_be_visible()
+    expect(portable.locator('.board-open').filter(has_text=re.compile("Aula de geometria"))).to_be_visible()
     assert not errors, errors
     other.close()
     context.close()
@@ -355,16 +368,16 @@ def check_workspace_switching(browser, url):
     expect(name).to_have_value("Aula na pasta A")
     expect(page.locator(".doc-title small")).to_have_text("Salvo na pasta")
     button(page, "Voltar para Meus quadros").click()
-    expect(page.get_by_role("button", name=re.compile("Aula na pasta A"))).to_be_visible()
+    expect(page.locator('.board-open').filter(has_text=re.compile("Aula na pasta A"))).to_be_visible()
     page.reload()
     expect(page.get_by_text("Sala A",exact=True)).to_be_visible()
     button(page, "Abrir biblioteca").click()
-    expect(page.get_by_role("button", name=re.compile("Aula na pasta A"))).to_be_visible()
+    expect(page.locator('.board-open').filter(has_text=re.compile("Aula na pasta A"))).to_be_visible()
     button(page, "Trocar pasta").click()
     page.evaluate("sessionStorage.setItem('test-folder','Sala B')")
     button(page, "Escolher outra pasta").click()
     expect(page.get_by_text("Sala B",exact=True)).to_be_visible()
-    expect(page.get_by_role("button", name=re.compile("Aula na pasta A"))).to_have_count(0)
+    expect(page.locator('.board-open').filter(has_text=re.compile("Aula na pasta A"))).to_have_count(0)
     counts=page.evaluate("""async () => {
       const root=await navigator.storage.getDirectory();
       const names=async folder=>{const d=await root.getDirectoryHandle(folder);const items=[];for await(const k of d.keys())items.push(k);return items;};
@@ -479,8 +492,8 @@ def check_touch_viewport(browser, url):
 
 
 def main():
-    port = os.getenv("WBS_TEST_PORT", "4383")
-    url = f"http://127.0.0.1:{port}"
+    port=os.getenv('WBS_TEST_PORT','4383')
+    url=f"http://127.0.0.1:{port}"
     server = subprocess.Popen(["node", "node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", port, "--strictPort"], cwd=ROOT)
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -496,6 +509,20 @@ def main():
             check_selection_clipboard(browser, url)
             check_multiselect_clipboard(browser, url, Path(tmp))
             check_area_selection(browser, url)
+            check_equations(browser, url, Path(tmp))
+            check_connections(browser, url, Path(tmp))
+            check_edge_styles(browser, url, Path(tmp))
+            check_quick_steps(browser, url, Path(tmp))
+            check_board_search(browser, url, Path(tmp))
+            check_library_filters(browser, url, Path(tmp))
+            check_library_folder_filters(browser, url, Path(tmp))
+            check_flow_edit(browser, url, Path(tmp))
+            check_flow_review(browser, url, Path(tmp))
+            check_flow_layout(browser, url, Path(tmp))
+            check_svg(browser, url, Path(tmp))
+            check_templates(browser, url, Path(tmp))
+            check_pictures(browser, url, Path(tmp))
+
             check_ruler(browser, url, Path(tmp))
 
             check_segment_eraser(browser, url, Path(tmp))

@@ -7,12 +7,15 @@ import type { TextBoxStyle } from './text-box.ts';
 import { noteLayout } from './notes.ts';
 import type { NotePaper } from './notes.ts';
 import type { Background } from './background.ts';
+import { routedLine, routeBox, lineHits } from './edge-path.ts';
+import type { EdgeLine } from './edge-path.ts';
+import { newShapeAnchor } from './shapes.ts';
 export type Point = { x: number; y: number };
 export type Camera = Point & { zoom: number };
 export type Bounds = Point & { w: number; h: number };
-export type ShapeKind = 'process' | 'decision' | 'terminal';
+export type ShapeKind = 'process' | 'decision' | 'terminal' | 'input-output' | 'document';
 export type InkTip = 'none' | 'arrow' | 'both';
-export type Tool = 'select' | 'hand' | 'pen' | 'marker' | 'eraser' | 'text' | 'note' | 'shape' | 'connect' | 'mind-map';
+export type Tool = 'select' | 'hand' | 'pen' | 'marker' | 'eraser' | 'text' | 'equation' | 'note' | 'shape' | 'connect' | 'mind-map';
 // Optional in v1 and v2: a reader that ignores them still keeps the whole lesson content.
 // `group` joins objects in a single-level group. `locked` protects an object or every member of a group.
 export type Protection = { group?: string; locked?: boolean };
@@ -42,11 +45,16 @@ export type Figure = Protection & Bounds & {
   label: string;
   color: string;
 };
-export type Picture = Protection & Bounds & { id: string; kind: 'image'; asset: string; alt: string };
+export type Picture = Protection & Bounds & { id: string; kind: 'image'; asset: string; alt: string; crop?: Bounds; turn?: 0|1|2|3 };
+export type Equation = Protection & Bounds & { id: string; kind: 'equation'; source: string; color: string; size: number };
 // A connector follows its shapes and is protected when both of them are locked.
 export type Edge = {
   id: string; kind: 'edge'; from: string; to: string; color: string; group?: undefined; locked?: undefined;
+  fromPort?: Port; toPort?: Port;
+  route?: 'straight' | 'orthogonal' | 'curve'; bend?: Point; label?: string;
+  labelPosition?: number; dash?: 'solid' | 'dotted'; startTip?: 'none' | 'arrow'; endTip?: 'none' | 'arrow';
 };
+export type Port = 'auto' | 'north' | 'east' | 'south' | 'west';
 export type BranchLayout = 'org' | 'list';
 export type MapLayoutMode = 'radial' | BranchLayout;
 type BranchSide = 'left' | 'right';
@@ -58,7 +66,7 @@ export type MindMap = Protection & Point & {
   rootId: string;
   topics: MindMapTopic[];
 };
-export type Item = Ink | Caption | Note | Figure | Picture | Edge | MindMap;
+export type Item = Ink | Caption | Note | Figure | Picture | Equation | Edge | MindMap;
 export type Asset = { mime: string; bytes: Uint8Array<ArrayBuffer> };
 export type BoardScene = { id: string; title: string; rect: Bounds };
 export type Board = {
@@ -425,7 +433,13 @@ export function paintedInkBounds(ink: Ink): Bounds {
   return withInkTips(ink, left, top, right, bottom);
 }
 const center = (b: Bounds) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
-function anchor(figure: Figure, towards: Point): Point {
+export function anchor(figure: Figure, towards: Point, port: Port = 'auto'): Point {
+  if (figure.shape === 'input-output' || figure.shape === 'document') return newShapeAnchor(figure,towards,port);
+  if (port !== 'auto') {
+    const c = center(figure);
+    return { x: c.x + (port === 'east' ? figure.w / 2 : port === 'west' ? -figure.w / 2 : 0),
+      y: c.y + (port === 'south' ? figure.h / 2 : port === 'north' ? -figure.h / 2 : 0) };
+  }
   const c = center(figure),
     dx = towards.x - c.x,
     dy = towards.y - c.y;
@@ -438,22 +452,23 @@ function anchor(figure: Figure, towards: Point): Point {
   else t = 1 / Math.max(Math.abs(dx) / rx, Math.abs(dy) / ry);
   return { x: c.x + dx * t, y: c.y + dy * t };
 }
-export function edges(board: Pick<Board, 'items'>): Map<string, [Point, Point]> {
+export function edges(board: Pick<Board, 'items'>): Map<string, EdgeLine> {
   const shapes = new Map(board.items.filter((i) => i.kind === 'shape').map((i) => [i.id, i]));
-  const lines = new Map<string, [Point, Point]>();
+  const lines = new Map<string, EdgeLine>();
   for (const e of board.items)
     if (e.kind === 'edge') {
       const a = shapes.get(e.from),
         b = shapes.get(e.to);
-      if (a && b) lines.set(e.id, [anchor(a, center(b)), anchor(b, center(a))]);
+      if (a && b) lines.set(e.id, routedLine(e, a, b, [anchor(a, center(b), e.fromPort), anchor(b, center(a), e.toPort)]));
     }
   return lines;
 }
 const noteInkBounds = new WeakMap<NoteInk, Bounds>();
-export function bounds(item: Item, lines?: Map<string, [Point, Point]>): Bounds | undefined {
+export function bounds(item: Item, lines?: Map<string, EdgeLine>): Bounds | undefined {
   if (item.kind === 'edge') {
     const pts = lines?.get(item.id);
     if (!pts) return;
+    if (pts.route) return routeBox(pts.route);
     return {
       x: Math.min(pts[0].x, pts[1].x),
       y: Math.min(pts[0].y, pts[1].y),
@@ -531,7 +546,7 @@ function segmentIntersectsPolygon([a, b]: [Point, Point], polygon: Point[]) {
 export function selectRectangle(
   items: Item[],
   rect: Bounds,
-  lines?: Map<string, [Point, Point]>,
+  lines?: Map<string, EdgeLine>,
 ): string[] {
   const corners = [
     { x: rect.x, y: rect.y },
@@ -542,18 +557,18 @@ export function selectRectangle(
   return items.filter((item) => {
     if (item.kind === 'edge') {
       const line = lines?.get(item.id);
-      return !!line && segmentIntersectsPolygon(line, corners);
+      return !!line && lineHits(line, corners, segmentIntersectsPolygon);
     }
     const b = bounds(item);
     return b && b.x <= rect.x + rect.w && b.x + b.w >= rect.x && b.y <= rect.y + rect.h && b.y + b.h >= rect.y;
   }).map((item) => item.id);
 }
-export function selectLasso(items: Item[], polygon: Point[], lines?: Map<string, [Point, Point]>): string[] {
+export function selectLasso(items: Item[], polygon: Point[], lines?: Map<string, EdgeLine>): string[] {
   if (polygon.length < 3) return [];
   return items.filter((item) => {
     if (item.kind === 'edge') {
       const line = lines?.get(item.id);
-      return !!line && segmentIntersectsPolygon(line, polygon);
+      return !!line && lineHits(line, polygon, segmentIntersectsPolygon);
     }
     if (item.kind === 'ink') {
       const at = (p: Point) => ({ x: item.x + p.x, y: item.y + p.y });
@@ -601,8 +616,9 @@ export function contentBounds(items: Item[]): Bounds | undefined {
     top = Infinity,
     right = -Infinity,
     bottom = -Infinity;
+  const lines = edges({ items });
   for (const i of items) {
-    const b = bounds(i);
+    const b = bounds(i, lines);
     if (b) {
       left = Math.min(left, b.x);
       top = Math.min(top, b.y);

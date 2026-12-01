@@ -3,8 +3,6 @@ import {
   ArrowDownToLine,
   ArrowLeft,
   CircleHelp,
-  Diamond,
-  Ellipsis,
   Eraser,
   Expand,
   GitFork,
@@ -19,7 +17,6 @@ import {
   Play,
   Plus,
   Redo2,
-  RectangleHorizontal,
   Save,
   Trash2,
   Type,
@@ -39,10 +36,13 @@ import {
   BookmarkPlus,
   LassoSelect,
   StickyNote,
+  SquareFunction,
   Map as MapIcon,
+  Search,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { DesktopOpen } from './DesktopOpen';
+import {shapeGeometry} from './shapes';
 import { branchCommandKeys, commandTarget, descendants, moveBranch } from './map-branches';
 import type { BranchCommand, Placement, TopicCommand } from './map-branches';
 import { findMapTopics, mapLevels, projectMap, setMapDepth, visibleAncestor } from './map-visibility';
@@ -51,8 +51,17 @@ import { placementNames } from './map-placement';
 import type { PlacementAction } from './map-placement';
 import { MapLayoutDialog } from './MapLayoutDialog';
 import { BoardCanvas } from './BoardCanvas';
+import {FlowReviewPanel} from './FlowReviewPanel';
+import {FlowLayoutDialog} from './FlowLayoutDialog';
+import {FlowEditDialog} from './FlowEditDialog';
+import type {FlowEdit} from './FlowEditDialog';
+import {TemplateGallery,SaveTemplateDialog} from './TemplateGallery';
+import {insertTemplate,rightOfContent} from './template-model';
 import { BoardMinimap } from './BoardMinimap';
 import type { ViewSize } from './minimap';
+import {BoardSearch} from './BoardSearch';
+import {locateTarget} from './board-search';
+import type {SearchTarget} from './board-search';
 import { BoardScenesPanel, SceneTitleDialog } from './BoardScenes';
 import type { ScenePrompt } from './BoardScenes';
 import { SceneFrameCoordinates, SceneFrameToolbar } from './SceneFrameControls';
@@ -75,7 +84,7 @@ import { NotePapers } from './NotePapers';
 import { noteDefaultSize } from './notes';
 import {
   appendMindMapTopic, colors, createMindMap, defaultMarkerOpacity, findDirectionalMindMapTopic, insertMindMapSibling,
-  isMindMapDirection, MAX_MIND_MAP_LABEL, MAX_MIND_MAP_TOPICS, removeItems, renameMindMapTopic, uid,
+  isMindMapDirection, MAX_MIND_MAP_LABEL, MAX_MIND_MAP_TOPICS, removeItems, renameMindMapTopic, uid, minMapFitZoom,
 } from './model';
 import type { Board, BoardScene, Bounds, Camera, Ink, MindMap, Note, Point, ShapeKind, Tool } from './model';
 import { groupItems, groupOf, moveItems, setLocked, ungroupItems, unlockedIds, withGroups } from './groups';
@@ -83,6 +92,11 @@ import { arrange, arrangeLabels, arrangementUnits } from './arrange';
 import type { ArrangeAction } from './arrange';
 import { appearance } from './background';
 import { BackgroundDialog } from './BackgroundDialog';
+import { EquationDialog } from './EquationDialog';
+import { PictureDialog } from './PictureDialog';
+import type { Picture } from './model';
+import type { Equation } from './model';
+
 import { rulerAngle } from './ruler';
 import type { Ruler } from './ruler';
 import { reorderStack, stackingLabels } from './stacking';
@@ -185,6 +199,7 @@ const tools: { id: Tool | 'image'; name: string; key: string; icon: LucideIcon }
   { id: 'marker', name: 'Marca-texto', key: 'M', icon: Highlighter },
   { id: 'eraser', name: 'Borracha', key: 'E', icon: Eraser },
   { id: 'text', name: 'Texto', key: 'T', icon: Type },
+  { id: 'equation', name: 'Equação', key: 'Q', icon: SquareFunction },
   { id: 'note', name: 'Nota adesiva', key: 'N', icon: StickyNote },
   { id: 'shape', name: 'Fluxograma', key: 'F', icon: Network },
   { id: 'mind-map', name: 'Mapa mental', key: 'G', icon: GitFork },
@@ -197,16 +212,19 @@ const hints: Record<Tool, string> = {
   marker: 'Arraste para destacar',
   eraser: 'Passe sobre um objeto para apagá-lo',
   text: 'Clique onde deseja escrever',
+  equation: 'Clique para inserir uma equação editável',
   note: 'Clique para inserir uma nota e escrever',
   shape: 'Clique para posicionar a forma',
   connect: 'Selecione duas formas para conectá-las',
   'mind-map': 'Clique para posicionar o tema central',
 };
-const figureTools: { id: ShapeKind | 'connect'; name: string; icon: LucideIcon }[] = [
-  { id: 'process', name: 'Processo', icon: RectangleHorizontal },
-  { id: 'decision', name: 'Decisão', icon: Diamond },
-  { id: 'terminal', name: 'Início / fim', icon: Ellipsis },
-  { id: 'connect', name: 'Conectar', icon: ArrowUpRight },
+const figureTools: { id: ShapeKind | 'connect'; name: string }[] = [
+  { id: 'process', name: 'Processo' },
+  { id: 'decision', name: 'Decisão' },
+  { id: 'terminal', name: 'Início / fim' },
+  { id: 'input-output', name: 'Entrada/Saída' },
+  { id: 'document', name: 'Documento' },
+  { id: 'connect', name: 'Conectar' },
 ];
 export function Editor({
   initial,
@@ -231,6 +249,11 @@ export function Editor({
   const [camera, setCameraState] = useState(initial.camera),
     cam = useRef(camera);
   const [viewSize, setViewSize] = useState<ViewSize>({ w: 1000, h: 600 });
+  const [flowReviewOpen,setFlowReviewOpen]=useState(false);
+  const [flowLayout,setFlowLayout]=useState<{board:Board;selected:string[]}>();
+  const [flowEdit,setFlowEdit]=useState<FlowEdit>();
+  const [modelSave,setModelSave]=useState<Board>(),[modelGallery,setModelGallery]=useState(false);
+  const [placingModel,setPlacingModel]=useState<{board:Board;title:string;at:Point}>();
   const [minimapOpen, setMinimapOpen] = useState(false);
   const minimapButton = useRef<HTMLButtonElement>(null);
   const [entry, setEntry] = useState(initial.entry),
@@ -245,6 +268,9 @@ export function Editor({
     [presetsOpen, setPresetsOpen] = useState(false),
     [lastPresetId, setLastPresetId] = useState<string>();
   const [drawWithFinger, setDrawWithFinger] = useState(readFingerDrawing);
+  const [equationEdit,setEquationEdit] = useState<{ at: Point; equation?: Equation }>();
+  const [pictureEdit,setPictureEdit]=useState<Picture>();
+
   const [ruler, setRuler] = useState<Ruler | null>(null);
 
   const [eraser, setEraser] = useState<{ mode: 'object' | 'segment'; diameter: number }>({ mode: 'object', diameter: 24 });
@@ -283,6 +309,12 @@ export function Editor({
   const [targetTopic, setTargetTopic] = useState<{ mapId: string; topicId: string }>();
   const [query, setQuery] = useState('');
   const prior = useRef<{ camera: Camera; selected: string[]; topic?: string; tool: Tool } | null>(null);
+  const [boardSearchOpen,setBoardSearchOpen]=useState(false),[searchFocusToken,setSearchFocusToken]=useState(0);
+  const [boardSearchHit,setBoardSearchHit]=useState<SearchTarget>(),[searchFlash,setSearchFlash]=useState<SearchTarget>();
+  const searchPrior=useRef<{camera:Camera;selected:string[];tool:Tool}|undefined>(undefined);
+  const searchTimer=useRef<number|undefined>(undefined);
+  const searchProjection=useMemo(()=>boardSearchHit?locateTarget(board,boardSearchHit)?.projected:undefined,[board,boardSearchHit]);
+  useEffect(()=>()=>{window.clearTimeout(searchTimer.current);},[]);
   const maps = useMemo(() => board.items.filter(i => i.kind === 'mind-map'), [board.items]);
   const targetMap = maps.find(m => m.id === targetTopic?.mapId);
   const projected = useMemo(() => targetMap && targetTopic && projectMap(targetMap,
@@ -489,6 +521,7 @@ export function Editor({
     } else selectItem(restored?.kind === 'text' || restored?.kind === 'note' ? restored.id : null);
   }
   function activate(next: Tool | 'image') {
+    setPlacingModel(undefined);
     canvas.current?.finish();
     if (next !== 'select') setLasso(false);
     if (next === 'image') {
@@ -500,6 +533,12 @@ export function Editor({
       setSelection([]);
       setOutlineId(undefined);
     }
+  }
+  function placeModel(at:Point){
+    if(!placingModel)return;
+    try{const base=current(),next=insertTemplate(base,placingModel.board,at),ids=new Set(base.items.map(i=>i.id));
+      change(next);setSelection(next.items.filter(i=>!ids.has(i.id)).map(i=>i.id));setPlacingModel(undefined);setTool('select');requestAnimationFrame(()=>canvas.current?.focus());
+    }catch(e){notice(errorMessage(e))}
   }
   function applyPreset(preset: Preset) {
     canvas.current?.finish();
@@ -580,6 +619,8 @@ export function Editor({
     requestedTopicFocus.current = { mapId: map.id, topicId: imported.firstId };
   }
   function startView(next: 'focus' | 'search') {
+    setFlowReviewOpen(false);
+    if(boardSearchOpen)closeBoardSearch(false);
     setScenesOpen(false);
     if (!prior.current) prior.current = { camera: cam.current, selected: selection, topic: selectedTopic, tool };
     setMode(next);
@@ -605,6 +646,34 @@ export function Editor({
     else selectMany(previous.selected.filter(n => current().items.some(i => i.id === n)));
     if (map && id && previous.tool === 'select') requestAnimationFrame(() => canvas.current?.focusTopic(map.id, id, false));
   }
+  function openBoardSearch(){
+    setFlowReviewOpen(false);
+    if(present||mode||outlineMap||sceneFrame)return;
+    flush();
+    if(!searchPrior.current)searchPrior.current={camera:{...cam.current},selected:[...selection],tool};
+    setScenesOpen(false);setMinimapOpen(false);setTool('select');setBoardSearchOpen(true);setSearchFocusToken(n=>n+1);
+  }
+  function closeBoardSearch(restore=true){
+    const previous=searchPrior.current;searchPrior.current=undefined;
+    setBoardSearchOpen(false);setBoardSearchHit(undefined);setSearchFlash(undefined);window.clearTimeout(searchTimer.current);
+    if(restore&&previous){onCamera(previous.camera);selectMany(previous.selected.filter(id=>current().items.some(i=>i.id===id)));setTool(previous.tool);
+      requestAnimationFrame(()=>canvas.current?.focus());}
+  }
+  function navigateSearch(target:SearchTarget){
+    const located=locateTarget(current(),target);if(!located)return;
+    const b=located.box,available=Math.max(160,viewSize.w-Math.min(340,viewSize.w-24)-40);
+    const zoom=Math.max(minMapFitZoom,Math.min(1.25,available*.8/Math.max(b.w,80),viewSize.h*.55/Math.max(b.h,80)));
+    onCamera({x:b.x+b.w/2+(viewSize.w-available)/2/zoom,y:b.y+b.h/2,zoom});
+    setBoardSearchHit(target);selectItem(target.itemId,target.topicId);setSearchFlash(target);
+    window.clearTimeout(searchTimer.current);searchTimer.current=window.setTimeout(()=>setSearchFlash(undefined),1800);
+  }
+  function navigateFlowReview(id:string){
+    const target={itemId:id},located=locateTarget(current(),target);if(!located){notice('Não foi possível enquadrar este objeto. Confira suas extremidades.');return;}
+    const b=located.box,available=Math.max(160,viewSize.w-Math.min(340,viewSize.w-24)-40),zoom=Math.max(minMapFitZoom,Math.min(1.25,available*.8/Math.max(b.w,80),viewSize.h*.55/Math.max(b.h,80)));
+    onCamera({x:b.x+b.w/2+(viewSize.w-available)/2/zoom,y:b.y+b.h/2,zoom});selectItem(id);setTool('select');setSearchFlash(target);window.clearTimeout(searchTimer.current);searchTimer.current=window.setTimeout(()=>setSearchFlash(undefined),1800);
+  }
+  useEffect(()=>{if(present)setFlowReviewOpen(false)},[present]);
+  useEffect(()=>{if(present&&boardSearchOpen)closeBoardSearch(false);},[present,boardSearchOpen]);
   function applyExpansion(map: MindMap, next: MindMap, id: string) {
     if (mode === 'search') setTargetTopic(undefined);
     const b = current();
@@ -872,6 +941,7 @@ export function Editor({
     else void leave(where);
   }
   async function openFile(source: File) {
+    if(boardSearchOpen)closeBoardSearch(false);
     if (lock.current) return;
     lock.current = 'read';
     setBusy('read');
@@ -1122,6 +1192,9 @@ export function Editor({
         endView();
         return;
       }
+      if(placingModel&&!editing&&(e.key==='Escape'||e.key==='Enter')){e.preventDefault();if(e.key==='Escape')setPlacingModel(undefined);else placeModel(placingModel.at);return;}
+      if(flowReviewOpen&&e.key==='Escape'&&!editing){e.preventDefault();setFlowReviewOpen(false);requestAnimationFrame(()=>canvas.current?.focus());return;}
+      if(boardSearchOpen&&e.key==='Escape'&&!editing){e.preventDefault();closeBoardSearch();return;}
       const historyKey = cmd && ['z', 'y'].includes(e.key.toLowerCase());
       // The stack menu changes the board, not a field with a separate edit history.
       if (editing && !(historyKey && target?.classList.contains('stack-select'))) return;
@@ -1132,7 +1205,7 @@ export function Editor({
       }
       if (cmd && e.key.toLowerCase() === 'f' && !outlineMap) {
         e.preventDefault();
-        startView('search');
+        if(!boardSearchOpen&&(target?.closest('[data-topic]')||mode))startView('search');else openBoardSearch();
         return;
       }
       if (e.key === 'Escape') {
@@ -1292,7 +1365,7 @@ export function Editor({
   }
   return (
     <main className={'editor' + (present ? ' presenting' : '')}>
-      <DesktopOpen space={space} ready={!present && !busy && !exit && !conflict && !help && !scenePrompt && !sceneFrame} open={requestLeave} notice={notice} />
+      <DesktopOpen space={space} ready={!present && !busy && !exit && !conflict && !help && !scenePrompt && !sceneFrame && !flowEdit && !flowLayout} open={requestLeave} notice={notice} />
       {!present && (
         <header className="editor-header" inert={frameActive}>
           <div className="doc-identity">
@@ -1354,6 +1427,11 @@ export function Editor({
               </IconButton>
             </div>
             <OpenFileButton compact onFile={openFile} disabled={!!busy} />
+            <IconButton label="Revisar fluxo" disabled={!!busy||!!mode||!!outlineMap||!!sceneFrame} onClick={()=>{flush();if(boardSearchOpen)closeBoardSearch(false);setScenesOpen(false);setMinimapOpen(false);setTool('select');setFlowReviewOpen(true)}}><ListTree size={18}/></IconButton>
+            <IconButton label="Organizar fluxo" disabled={!!busy} onClick={()=>{flush();setFlowLayout({board:current(),selected:[...selection]})}}><Network size={18}/></IconButton>
+            <IconButton label="Salvar como modelo" disabled={!!busy} onClick={()=>{canvas.current?.finish();setModelSave(current())}}><BookmarkPlus size={18}/></IconButton>
+            <IconButton label="Inserir modelo" disabled={!!busy} onClick={()=>{canvas.current?.finish();setModelGallery(true)}}><CopyPlus size={18}/></IconButton>
+            <IconButton label="Localizar no quadro" title="Localizar no quadro (Ctrl+F)" disabled={!!busy||present||!!mode||!!outlineMap||!!sceneFrame} onClick={openBoardSearch}><Search/></IconButton>
             <button
               className="btn quiet export-button"
               aria-label="Exportar"
@@ -1393,6 +1471,8 @@ export function Editor({
       )}
       <div className="editing-area" ref={presentationSurface} data-outline={outlineMap ? true : undefined}
         data-laser-active={present && laser ? true : undefined}>
+        {flowReviewOpen&&!present&&<FlowReviewPanel board={board} selected={selection} onPick={navigateFlowReview} onClose={()=>{setFlowReviewOpen(false);requestAnimationFrame(()=>canvas.current?.focus())}}/>}
+        {boardSearchOpen&&!present&&<BoardSearch board={board} focusToken={searchFocusToken} onPick={navigateSearch} onClose={()=>closeBoardSearch()}/>}
         {outlineMap && shownOutline && outlineTopicId && (
           <TopicOutline
             map={outlineMap} shown={shownOutline} topicId={outlineTopicId} tree={outlineTree}
@@ -1418,8 +1498,11 @@ export function Editor({
           <button onClick={endView}>{mode === 'focus' ? 'Sair do foco' : 'Fechar busca'}</button>
         </section>}
         <BoardCanvas
+          onInsertStep={id=>{canvas.current?.finish();setFlowEdit({mode:'insert',id,board:current()})}}
+          templatePlacement={placingModel?{board:placingModel.board,at:placingModel.at,onPlace:placeModel}:undefined}
           board={board}
-          projected={present ? undefined : projected}
+          projected={present ? undefined : boardSearchOpen?searchProjection:projected}
+          searchHighlight={searchFlash}
           focusMode={!present && mode === 'focus'}
           onToggle={toggleTopic}
           current={current}
@@ -1436,6 +1519,9 @@ export function Editor({
           brush={brush}
           noteStyle={noteStyle}
           drawWithFinger={drawWithFinger}
+          onEquation={(at,equation) => setEquationEdit({at,equation})}
+          onPicture={setPictureEdit}
+
           ruler={ruler}
           onRuler={setRuler}
 
@@ -1542,7 +1628,8 @@ export function Editor({
                           }
                         }}
                       >
-                        <s.icon size={16} />
+                        {s.id==='connect'?<ArrowUpRight size={16}/>:<svg width="20" height="16" viewBox="-3 -3 106 86" aria-hidden="true">
+                          <path d={shapeGeometry(s.id,100,80).d} fill="none" stroke="currentColor" strokeWidth="8"/></svg>}
                         <span>{s.name}</span>
                       </button>
                     ))}
@@ -1727,6 +1814,7 @@ export function Editor({
                 )}
                 {tool === 'select' && chosen.length > 0 && (
                   <div className="selection-actions" role="group" aria-label="Ações da seleção">
+                    {editable?.kind==='image'&&<IconButton label="Editar imagem" onClick={()=>setPictureEdit(editable)}><PenLine size={16}/></IconButton>}
                     <select className="stack-select" aria-label="Alinhar e distribuir" value=""
                       title="Grupos são uma unidade. Bloqueados ficam fora dos alvos e do movimento."
                       onChange={event => {
@@ -1740,14 +1828,15 @@ export function Editor({
                         disabled={arrangementUnits(board, selection).filter(u => !u.locked).length < (action.startsWith('space') ? 3 : 2)}>{label}</option>)}
                     </select>
                     <span className="arrange-lock-note">Bloqueados não participam</span>
-                    {(editable?.kind === 'text' || editable?.kind === 'shape') && (
-                      <IconButton label="Editar texto" onClick={() => canvas.current?.edit()}>
+                    {(editable?.kind === 'text' || editable?.kind === 'shape' || editable?.kind === 'equation') && (
+                      <IconButton label={editable?.kind === 'equation' ? 'Editar equação' : 'Editar texto'} onClick={() => canvas.current?.edit()}>
                         <PenLine size={16} />
                       </IconButton>
                     )}
                     {activeNote && <IconButton label="Editar nota" title="Editar nota (Enter)" onClick={() => canvas.current?.edit()}>
                       <PenLine size={16} />
                     </IconButton>}
+                    {editable?.kind==='shape'&&<IconButton label="Retirar etapa e religar" onClick={()=>{canvas.current?.finish();setFlowEdit({mode:'remove',id:editable.id,board:current()})}}><GitFork size={16}/></IconButton>}
                     {members.length > 0 && (
                       <>
                         {wholeGroup ? (
@@ -1952,6 +2041,22 @@ export function Editor({
       {annotationExit && <AnnotationExitDialog count={annotations.strokes.length} error={annotationExit.error}
         onReturn={returnToPresentation} onDiscard={finishPresentation} onKeep={keepAnnotations} />}
       {presetsOpen && <PresetManager presets={presets} onChange={updatePresets} onClose={() => setPresetsOpen(false)} brush={brush} tool={tool === 'marker' ? 'marker' : 'pen'} />}
+      {pictureEdit&&board.assets[pictureEdit.asset]&&<PictureDialog picture={pictureEdit} asset={board.assets[pictureEdit.asset]}
+        onClose={()=>{setPictureEdit(undefined);canvas.current?.focus();}}
+        onApply={picture=>{const b=current();if(!b.items.some(i=>i.id===picture.id&&i.kind==='image'&&!i.locked))return;
+          change({...b,items:b.items.map(i=>i.id===picture.id?picture:i)});setPictureEdit(undefined);canvas.current?.focus();}} />}
+      {modelSave&&<SaveTemplateDialog space={space} board={modelSave} onClose={()=>{setModelSave(undefined);requestAnimationFrame(()=>canvas.current?.focus())}} onSaved={message=>{setModelSave(undefined);notice(message);requestAnimationFrame(()=>canvas.current?.focus())}}/>}
+      {modelGallery&&<TemplateGallery space={space} mode="insert" onClose={()=>{setModelGallery(false);requestAnimationFrame(()=>canvas.current?.focus())}} onChoose={(source,title)=>{setModelGallery(false);if(boardSearchOpen)closeBoardSearch(false);setPlacingModel({board:source,title,at:rightOfContent(current(),source)});setTool('select');requestAnimationFrame(()=>canvas.current?.focus())}}/>}
+      {placingModel&&!present&&<div className="model-placement" role="region" aria-label="Posicionar modelo"><strong>{placingModel.title}</strong><span>Clique no quadro para inserir ou confirme a posição. Esc cancela.</span>{(['x','y'] as const).map(axis=><label key={axis}>{axis.toUpperCase()}<input type="number" value={placingModel.at[axis]} onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n))setPlacingModel({...placingModel,at:{...placingModel.at,[axis]:n}})}}/></label>)}<button className="btn primary" onClick={()=>placeModel(placingModel.at)}>Inserir nesta posição</button><button className="btn outline" onClick={()=>placeModel(rightOfContent(current(),placingModel.board))}>Inserir à direita</button><button className="btn outline" onClick={()=>setPlacingModel(undefined)}>Cancelar inserção</button></div>}
+      {equationEdit && <EquationDialog initial={equationEdit.equation ?? { source:'M = F \\cdot d',size:32,color:brush.color }}
+        onClose={() => {setEquationEdit(undefined);canvas.current?.focus();}}
+        onApply={(value,rendered) => {
+          const old=equationEdit.equation,b=current();
+          if(old && !b.items.some(i=>i.id===old.id && i.kind==='equation' && !i.locked))return;
+          const next:Equation={...(old ?? equationEdit.at),id:old?.id ?? uid(),kind:'equation',...value,w:rendered.width,h:rendered.height};
+          change({...b,items:old ? b.items.map(i=>i.id===old.id?next:i):[...b.items,next]});
+          setEquationEdit(undefined);setTool('select');setSelection([next.id]);canvas.current?.focus();
+        }} />}
       {backgroundOpen && <BackgroundDialog initial={appearance(board)} onClose={() => setBackgroundOpen(false)}
         onApply={background => { change({ ...current(), background, grid: background.style !== 'plain' }); setBackgroundOpen(false); canvas.current?.focus(); }} />}
       {help && (
@@ -2013,12 +2118,14 @@ export function Editor({
           requestAnimationFrame(() => canvas.current?.focusTopic(item.id, topic.id));
         }} />
       )}
+      {flowEdit&&<FlowEditDialog edit={flowEdit} onClose={()=>{setFlowEdit(undefined);requestAnimationFrame(()=>canvas.current?.focus())}} onApply={(next,id)=>{if(current()!==flowEdit.board){notice('O quadro mudou. Abra novamente a operação para conferir os percursos.');setFlowEdit(undefined);return;}change(next);setSelection(id?[id]:[]);setFlowEdit(undefined);requestAnimationFrame(()=>{canvas.current?.focus();if(id)canvas.current?.edit()})}}/>}
+      {flowLayout&&<FlowLayoutDialog board={flowLayout.board} selected={flowLayout.selected} onClose={()=>{setFlowLayout(undefined);requestAnimationFrame(()=>canvas.current?.focus())}} onApply={(next,ids,box)=>{if(current()!==flowLayout.board){notice('O quadro mudou. Abra novamente a organização.');setFlowLayout(undefined);return;}change(next);setSelection([...ids]);setFlowLayout(undefined);if(box)onCamera({x:box.x+box.w/2,y:box.y+box.h/2,zoom:Math.max(.08,Math.min(1,(viewSize.w-100)/Math.max(box.w,1),(viewSize.h-180)/Math.max(box.h,1)))});requestAnimationFrame(()=>canvas.current?.focus())}}/>}
       {exportDoc && <ExportDialog board={exportDoc.board} selected={exportDoc.selected}
         onExportBoard={() => persist('export')}
         onClose={() => setExportDoc(undefined)}
         onExported={() => {
           setExportDoc(undefined);
-          notice('Imagem PNG exportada.');
+          notice('Imagem exportada.');
         }} />}
       {scenePrompt && (
         <SceneTitleDialog prompt={scenePrompt} onClose={() => setScenePrompt(undefined)} onSubmit={saveScene} />

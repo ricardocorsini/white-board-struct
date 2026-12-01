@@ -73,7 +73,7 @@ def check_stacking(browser, url):
             button("Salvar").click()
             expect(page.get_by_text("Salvo na pasta", exact=True)).to_be_visible()
             button("Voltar para Meus quadros").click()
-            card = page.get_by_role("button", name=re.compile("Camadas da aula"))
+            card = page.locator('.board-open').filter(has_text=re.compile("Camadas da aula"))
             preview = card.locator("img")
             expect(preview).to_be_visible()
             # Contagem evita uma coordenada dependente da fonte ou do recorte exato da miniatura.

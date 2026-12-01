@@ -1,5 +1,123 @@
 # WhiteboardStruct
 
+### Localizar no quadro
+
+Use a lupa **Localizar no quadro**, ou Ctrl+F com foco no quadro, para buscar
+textos, notas, fontes de equações, nomes de etapas, rótulos de ligações, descrições
+de imagens e tópicos dos mapas. A busca ignora maiúsculas e acentos: `secao`
+encontra `Seção`. Cada resultado mostra seu tipo, contexto e um trecho original.
+Ligações de mesmo rótulo têm numeração e nomes das extremidades para distingui-las.
+
+Clique num resultado para enquadrá-lo com realce temporário. Anterior/Próximo,
+Enter/Shift+Enter, F3/Shift+F3 ou as setas no campo percorrem as ocorrências.
+Editar, excluir ou desfazer atualiza a lista; os destinos permanecem ligados aos
+IDs dos objetos, inclusive após mover ou renomear as formas de uma ligação.
+Listas longas mostram até cem itens por vez, e a navegação alcança todos.
+
+Esc ou Fechar restaura o enquadramento, a ferramenta e a seleção anterior ainda
+existente, sem desfazer edições realizadas durante a busca. Um tópico recolhido
+pode ser revelado temporariamente; seu caminho aparece no resultado e a expansão
+não é gravada no documento. O realce e o painel ficam fora do `.wbs`, PNG e histórico.
+Esta entrega não altera o formato do arquivo.
+
+Ctrl+F dentro de um campo mantém seu comportamento normal. Com foco em um tópico
+do mapa, o atalho conserva a busca específica de tópicos já existente; a lupa
+abre a busca geral do quadro. A apresentação mantém seus controles próprios.
+
+### Criar etapas de um fluxograma
+
+A paleta **Fluxograma** conserva Processo, Decisão e Início/fim e acrescenta
+**Entrada/Saída** e **Documento**, identificados por nome e silhueta. Os botões
+aceitam Tab e Enter/Espaço. As duas formas novas têm área de texto e portas que
+seguem o contorno, também nas miniaturas e no PNG. São guardadas no `.wbs` v13;
+os arquivos v1–v12 continuam aceitos.
+
+Selecione uma forma para mostrar quatro alças **Próxima etapa**. Clique, ou
+foque uma alça e pressione Enter/Espaço, escolha a forma vizinha e confirme o
+rótulo com Ctrl+Enter. A etapa e a ligação entram juntas no histórico. O caminho,
+traço, cor e pontas escolhidos para a ligação acompanham as próximas etapas;
+a escolha do caminho também aparece no seletor da nova forma.
+
+Arraste uma alça para um espaço vazio para antecipar a posição e escolher a
+nova forma ali. Arraste sobre uma forma existente para ligá-la sem duplicar o nó.
+A prévia distingue os dois resultados. A nova etapa não fica sobre sua origem.
+Esc ou Cancelar no seletor preserva o quadro e devolve o foco; uma operação de
+Desfazer retira a forma recém-criada e sua seta. Edições posteriores do rótulo
+continuam sendo ações próprias do histórico.
+
+### Caminhos, curvas e rótulos de conexões
+
+Selecione uma seta para abrir o painel **Conexões**. Escolha o caminho Reto,
+Ortogonal ou Curva, o traço Contínuo ou Pontilhado e as pontas inicial/final
+independentes. O rótulo pertence à própria ligação; apagar o campo remove apenas
+o texto. Duplo clique no rótulo ou Enter na seleção leva ao campo de edição.
+Enter aplica, Esc cancela o texto e Ctrl+S também confirma o campo antes de salvar.
+
+Uma alça amarela ajusta a dobra ou o ponto de controle da curva, com prévia e
+uma única edição no histórico ao soltar. Esc cancela. Com a alça focada, use as
+setas (Shift aumenta o passo), ou preencha Ajuste horizontal/vertical no painel.
+Restaurar percurso remove o ajuste manual. A posição do rótulo é editável em
+porcentagem do comprimento do caminho; uma margem de fundo mantém o texto legível.
+
+O caminho ortogonal usa segmentos horizontais/verticais e contorna os dois nós
+extremos, incluindo portas voltadas para lados opostos e nós próximos. O ajuste
+manual é relativo ao meio das pontas e é conservado ao mover/reconectar as formas;
+um ponto sobre um nó é deslocado até uma região externa. Outros objetos do quadro
+não são tratados como obstáculos nesta entrega. Formas sobrepostas devem ser
+separadas para haver espaço de passagem entre elas.
+
+O `.wbs` v12 preserva estilo, curva/dobra, pontas e rótulos; v1–v11 continuam
+aceitos e as setas antigas mantêm seu desenho. Seleção, minimapa, miniaturas e PNG
+usam o mesmo percurso, incluindo rótulos e cabeças nas duas extremidades.
+
+### Portas e reconexão de setas
+
+Em **Fluxograma → Conectar**, escolha uma porta Norte, Leste, Sul ou Oeste da
+origem e depois uma do destino. Os círculos aceitam clique, toque e Enter/Espaço
+com foco pelo teclado. Clicar no centro das formas conserva a ancoragem automática
+das setas antigas. A prévia acompanha o ponteiro; Esc cancela e devolve o foco à
+forma de origem, sem alterar a ligação anterior.
+
+Com uma seta selecionada, arraste a alça da origem ou do destino para outra porta
+ou forma. Soltar no vazio ou Esc cancela. Para fazer a mesma edição sem arrastar,
+use os campos **Forma de origem/destino** e **Porta de origem/destino** do painel
+Conexões. Cada alteração concluída pode ser desfeita. Excluir uma forma também
+retira suas ligações; desfazer restaura o conjunto. Ligações protegidas por duas
+formas bloqueadas permanecem imutáveis.
+
+Portas explícitas são guardadas no `.wbs` v11. Arquivos v1–v10 continuam aceitos;
+as ligações sem portas permanecem automáticas. Movimento e redimensionamento
+recalculam as pontas na borda do retângulo, elipse ou losango. O histórico, a
+cópia entre quadros, as miniaturas e o PNG preservam essa geometria.
+
+### Recortar, girar e descrever imagens
+
+Selecione uma imagem e use **Editar imagem**, Enter ou duplo clique. Arraste os
+cantos sobre o original ou informe o recorte em porcentagem. A prévia mostra o
+giro em quartos de volta. **Aplicar imagem** confirma uma edição no histórico;
+Cancelar conserva a imagem anterior. **Restaurar imagem original** remove recorte
+e giro, mantendo o arquivo incorporado. Os ajustes mantêm o centro da imagem.
+
+O texto alternativo é editável no mesmo painel. Recorte e giro aparecem no quadro,
+na seleção, nas miniaturas e no PNG. O `.wbs` v10 grava somente os ajustes e preserva
+os bytes originais. Duplicações no mesmo quadro compartilham uma mídia, mas têm
+recortes, giros e descrições independentes. Arquivos v1–v9 permanecem aceitos.
+
+### Equações editáveis
+
+Use **Equação** (Q), clique no quadro e edite a fonte LaTeX. Fração, Raiz e
+Potência inserem exemplos editáveis. A prévia é local; uma fonte incompleta ou
+inválida permanece no editor com diagnóstico, sem substituir a última equação
+válida. Cancelar conserva o quadro. Duplo clique, Enter na seleção ou Editar
+equação reabrem a fonte. É possível mover e redimensionar proporcionalmente,
+copiar entre quadros e desfazer. Não há avaliação numérica ou simbólica.
+
+O `.wbs` v9 guarda fonte, tamanho, cor e dimensões; o desenho é regenerado ao abrir.
+Arquivos v1–v8 continuam aceitos. Tela, miniatura e PNG usam SVG autônomo com os
+caracteres incorporados. O renderizador MathJax 3.2.2 (Apache-2.0) é empacotado em
+um módulo separado, carregado apenas quando necessário, sem CDN ou serviço externo.
+São habilitados os pacotes TeX base/AMS, com limites de fonte, macros e cache.
+
 ### Régua e retas
 
 O botão **Régua** mostra uma borda móvel, graduada em unidades do quadro.
@@ -224,7 +342,7 @@ Quadros sem mapas, cenas ou estilos novos continuam no formato **v1**, usado pel
 | Entrada do ZIP | Contrato |
 | --- | --- |
 | `card.json` | Primeiro registro, gravado sem compressão. Contém `title`, `count` e uma `preview` opcional em data URL. A biblioteca lê no máximo os primeiros 64 KiB. Um cartão ausente ou ilegível permite listar a aula pelo nome do arquivo. |
-| `board.json` | JSON UTF-8 com `format` igual a `WhiteboardStruct`, `version` de `1` a `8`, `board` e `camera`. O quadro contém `id`, `title`, `created`, `grid`, `items` em ordem de desenho e `assets`, que associa cada ID de mídia ao tipo MIME. A partir de v7, `background` opcional guarda `style`, `color` e `step`, e `snap` opcional guarda o encaixe. |
+| `board.json` | JSON UTF-8 com `format` igual a `WhiteboardStruct`, `version` de `1` a `10`, `board` e `camera`. O quadro contém `id`, `title`, `created`, `grid`, `items` em ordem de desenho e `assets`, que associa cada ID de mídia ao tipo MIME. A partir de v7, `background` opcional guarda `style`, `color` e `step`, e `snap` opcional guarda o encaixe. Em v9, equações guardam fonte LaTeX, tamanho, cor e dimensões. Em v10, imagens podem guardar `crop` normalizado e `turn` em quartos de volta. |
 | `assets/<id>.<ext>` | Uma entrada por mídia usada. Dois objetos de imagem podem referenciar os mesmos bytes pelo campo `asset`. As extensões são `png`, `jpg`, `webp` e `gif`. |
 
 O leitor v1 aceita a ausência da grade (ligada), da câmera (centro em 0, 0 e zoom de 100%) e do catálogo de mídias (vazio). Uma referência de imagem exige a mídia correspondente. Arestas guardam os IDs das duas formas em `from` e `to`. IDs repetidos, relações sem destino ou valores inválidos impedem a abertura.
@@ -274,6 +392,37 @@ chmod +x "/caminho/WhiteboardStruct.AppImage"
 Se mover o AppImage, execute novamente `--integrar` no novo caminho. Ao abrir uma aula pelo gerenciador, confirme a pasta da biblioteca se o aplicativo estiver iniciando. Um arquivo dessa pasta abre para edição no lugar. Um arquivo de fora abre como aula importada, e **Salvar** cria uma cópia na biblioteca.
 
 Com o editor aberto, a aula chega à janela usada por último. Se houver edições pendentes, escolha **Salvar e abrir**, **Descartar** ou **Continuar editando**. Um arquivo ausente, danificado ou de uma versão mais recente abre um aviso com o motivo. Feche o aviso para retomar a aula ou a biblioteca. Para trabalhar em duas janelas, abra o aplicativo novamente pelo menu, sem selecionar um arquivo.
+
+## Encontrar aulas na biblioteca
+
+Use **Buscar aulas** para procurar pelo título ou nome do arquivo, com ou sem acentos e maiúsculas. **Só favoritos** filtra as estrelas marcadas nos cartões; **Ordenar por** alterna entre modificação recente e título. Nomes de arquivos desempatarão títulos e datas iguais. Busca, filtro, ordem e favoritos são guardados por pasta. Documentos atuais usam sua identidade no cabeçalho; arquivos antigos sem essa informação usam o nome como alternativa. Copiar o mesmo nome para outra pasta não compartilha favoritos.
+
+A listagem lê somente o prefixo com `card.json`, sem abrir todas as imagens dos documentos. As miniaturas são exibidas à medida que os cartões se aproximam da área visível. Pasta vazia, busca sem resultado, falha de leitura e falta de prévia têm mensagens próprias. Um arquivo com erro não interrompe a listagem dos demais. **Atualizar lista** relê a pasta, e **Trocar pasta** troca a lista e suas preferências.
+## Modelos de aula
+
+Na biblioteca, **Galeria de modelos** reúne o Roteiro de aula, a Resolução de exercício (cenas Enunciado, Desenvolvimento e Síntese) e o Bilhete de saída. Cada uso abre uma aula independente; salve-a normalmente para uma turma. No editor, **Salvar como modelo** cria outra cópia com nome e prévia, sem alterar a aula nem sobrescrever modelos com título igual. **Inserir modelo** permite clicar na posição desejada, informar coordenadas ou inserir à direita do conteúdo. Esc cancela; desfazer remove toda a inserção, inclusive suas cenas.
+
+Os modelos pessoais são arquivos portáteis `.wbs` na pasta escolhida, identificados pelo prefixo reservado `modelo-openstruct-` e separados dos quadros na interface. A galeria mostra a pasta de origem. Copie esses arquivos para outra biblioteca para levá-los junto. O catálogo local lembra nomes de modelos movidos e indica que estão indisponíveis; atualizar a galeria relê a pasta. Abrir um arquivo de modelo cria uma cópia, protegendo o original. IDs de objetos, grupos, tópicos e cenas são remapeados, e as imagens viajam dentro da cópia.
+
+## Rever etapas de um fluxograma
+
+Selecione uma ligação e use **Inserir etapa aqui**. Confira a prévia, escolha o tipo, o rótulo e as coordenadas do centro. A condição fica na ligação da origem; a nova etapa e as duas ligações entram em uma operação, com o texto pronto para editar.
+
+Selecione uma forma e use **Retirar etapa e religar** para preservar o percurso entre os vizinhos. Uma entrada e uma saída lineares são sugeridas automaticamente. Decisões, junções e retornos exigem escolher os percursos; é possível manter mais de um. Ligações não incluídas só são removidas com confirmação explícita. Cancelar preserva o fluxo e Desfazer reverte a operação inteira. Os novos percursos usam o estilo da entrada, a ponta do destino e os rótulos combinados. Etapas bloqueadas e retornos para a mesma forma são diagnosticados antes de alterar o quadro.
+## Exportar SVG
+
+Em **Exportar → Imagem vetorial SVG**, escolha o quadro, a seleção ou uma cena, com margem e fundo do quadro ou transparência. O arquivo inclui imagens, fontes locais e as equações como caminhos vetoriais; funciona sem a biblioteca original e sem rede. Curvas, rótulos, pontas, recortes e giros usam o mesmo desenho do editor. A saída preserva título e descrição e não inclui alças nem ferramentas. Use `.wbs` para continuar editando a aula no aplicativo. No desktop, Salvar SVG abre a escolha do arquivo; no navegador, faz o download.
+
+## Revisar caminhos de um fluxo
+
+**Revisar fluxo** abre um painel que não altera o conteúdo da aula. A revisão considera o fluxo inteiro ou uma seleção capturada, com entradas e finais automáticos ou escolhidos nas listas. Etapas isoladas, caminhos não alcançáveis e ciclos sem caminho a um final são separados das sugestões de clareza, como saídas de decisão sem descrição ou com condições repetidas. Um retorno com saída, três resultados nomeados e vários finais são aceitos.
+
+Cada achado informa a regra, o objeto e uma explicação. Clique para enquadrar e selecionar o objeto correto; edições e desfazer atualizam a lista. Sugestões podem ser dispensadas nesta revisão e restauradas. Uma seleção parcial é identificada, e a falta de entradas/finais pede configuração em vez de gerar conclusões sem contexto. Fechar ou Esc devolve o foco ao quadro. Achados e dispensas ficam fora do arquivo, do histórico e das exportações.
+## Organizar fluxogramas
+
+**Organizar fluxo** oferece prévia da seleção ou do fluxograma inteiro, de cima para baixo ou da esquerda para direita. Ciclos e componentes separados são tratados sem duplicar etapas. Formas fixadas e conteúdo fora do alcance mantêm a posição; as etapas móveis são distribuídas sem sobreposição entre formas.
+
+Por padrão, estilos, portas e ajustes de dobra existentes são preservados. O diálogo permite converter ligações retas sem dobra para ortogonais, recalcular dobras ou usar ancoragem automática. Os retornos compatíveis são desviados para fora do fluxo. Avisos indicam cruzamentos remanescentes, dobras preservadas e ligações que atravessam a seleção; confira a prévia antes de aplicar. Cancelar mantém o quadro e Desfazer reverte a organização em uma operação. Para diagramas muito extensos, organize seleções de até 1.000 etapas por vez.
 
 ## Verificar
 

@@ -6,6 +6,11 @@ import { isSceneRect, MAX_SCENE_TITLE } from './board-scenes.ts';
 import { hasInkPressure } from './ink-pressure.ts';
 import { hasTextBoxStyle, textBoxMaxLength, textBoxMaxWidth, textBoxMinWidth } from './text-box.ts';
 import { validBackground } from './background.ts';
+import { equationMaxLength } from './equation.ts';
+import { validCrop, quarterTurn } from './picture.ts';
+import { validPort, validEdgeStyle } from './connections.ts';
+import { styledEdge } from './edge-path.ts';
+import { validShape } from './shapes.ts';
 import { noteMaxTextSize, noteMaxWidth, noteMinWidth, validNotePaper } from './notes.ts';
 
 export const EXT = '.wbs';
@@ -22,7 +27,7 @@ export const imageTypes: Record<string, string> = {
   'image/webp': 'webp',
   'image/gif': 'gif',
 };
-export type Card = { title: string; count: number; preview?: string };
+export type Card = { title: string; count: number; preview?: string; id?:string };
 const broken = () =>
   new Error('O arquivo não contém um quadro WhiteboardStruct válido. Pode estar incompleto ou danificado.');
 const object = (v: unknown): v is Record<string, unknown> =>
@@ -77,11 +82,14 @@ function isItem(v: unknown): v is Item {
   if (!object(v) || !id(v.id)) return false;
   if (v.kind === 'edge')
     return id(v.from) && id(v.to) && v.from !== v.to && color(v.color) &&
-      v.group === undefined && v.locked === undefined;
+      v.group === undefined && v.locked === undefined &&
+      (v.fromPort === undefined || validPort(v.fromPort)) && (v.toPort === undefined || validPort(v.toPort)) && validEdgeStyle(v);
   if ((v.group !== undefined && !id(v.group)) || (v.locked !== undefined && typeof v.locked !== 'boolean'))
     return false;
   if (!point(v)) return false;
   if (v.kind === 'mind-map') return validMindMap(v);
+  if (v.kind === 'equation') return string(v.source, equationMaxLength) && !!v.source.trim() && color(v.color) &&
+    number(v.size) && v.size >= 8 && v.size <= 512 && positive(v.w,20000) && positive(v.h,20000);
   if (v.kind === 'ink') return validInk(v);
   if (v.kind === 'note') return validNotePaper(v.paper) && number(v.w) && v.w >= noteMinWidth && v.w <= noteMaxWidth &&
     string(v.text, textBoxMaxLength) && positive(v.size, noteMaxTextSize) && Array.isArray(v.ink) && v.ink.length <= MAX_ITEMS &&
@@ -94,11 +102,12 @@ function isItem(v: unknown): v is Item {
   if (!positive(v.w, 1e10) || !positive(v.h, 1e10)) return false;
   if (v.kind === 'shape')
     return (
-      (v.shape === 'process' || v.shape === 'decision' || v.shape === 'terminal') &&
+      validShape(v.shape) &&
       color(v.color) &&
       string(v.label, 2000)
     );
-  return v.kind === 'image' && id(v.asset) && string(v.alt, 1024);
+  return v.kind === 'image' && id(v.asset) && string(v.alt, 1024) &&
+    (v.crop===undefined || validCrop(v.crop)) && (v.turn===undefined || quarterTurn(v.turn));
 }
 function validObjectIds(items: Item[]): boolean {
   const ids = new Set<string>();
@@ -169,7 +178,7 @@ export function cardFromPrefix(bytes: Uint8Array): Card | undefined {
       /^data:image\/(?:png|webp|jpeg);base64,[a-zA-Z0-9+/=]+$/.test(data.preview)
         ? data.preview
         : undefined;
-    return { title: data.title, count: Number(data.count), preview };
+    return { title: data.title, count: Number(data.count), preview,...(typeof data.id==='string'&&/^[a-zA-Z0-9_-]{1,180}$/.test(data.id)?{id:data.id}:{}) };
   } catch {
     return;
   }
@@ -196,10 +205,20 @@ function writeManifest(board: Board, camera: Camera, assets: Record<string, stri
   const captions = items.filter(item => item.kind === 'text');
   if (!captions.every(isItem)) throw broken();
   const notes = items.filter(item => item.kind === 'note');
+  const equations = items.filter(item => item.kind === 'equation');
+  if (!equations.every(isItem)) throw broken();
   if (!notes.every(isItem) || (notes.length && !validObjectIds(items))) throw broken();
   if (scenes && !validScenes(scenes)) throw broken();
   const hasScenes = !!scenes?.length;
-  const version = notes.length ? 8
+  const transformed=items.filter(item=>item.kind==='image' && (item.crop!==undefined || item.turn!==undefined));
+  if(!transformed.every(isItem))throw broken();
+  const anchored = items.filter(item => item.kind === 'edge' && (item.fromPort !== undefined || item.toPort !== undefined));
+  if (!anchored.every(isItem)) throw broken();
+  const styled=items.filter(item=>item.kind==='edge' && styledEdge(item));
+  if(!styled.every(isItem))throw broken();
+  const newShapes=items.filter(item=>item.kind==='shape'&&(item.shape==='input-output'||item.shape==='document'));
+  if(!newShapes.every(isItem))throw broken();
+  const version = newShapes.length ? 13 : styled.length ? 12 : anchored.length ? 11 : transformed.length ? 10 : equations.length ? 9 : notes.length ? 8
     : background !== undefined || snap !== undefined ? 7 : captions.some(hasTextBoxStyle) ? 6
     : items.some(item => item.kind === 'ink' && hasInkPressure(item.points)) ? 5
     : items.some(item => item.kind === 'ink' && (item.opacity !== undefined || item.tip !== undefined)) ? 4
@@ -226,7 +245,7 @@ export function checkBoardCapacity(board: Board) {
 }
 
 export function pack(board: Board, camera: Camera, preview?: string): Uint8Array<ArrayBuffer> {
-  const card: Card = { title: board.title, count: board.items.length };
+  const card: Card = { title: board.title, count: board.items.length, id:board.id };
   if (preview && preview.length < 57000) card.preview = preview;
   const entries: Zippable = { 'card.json': [strToU8(JSON.stringify(card)), { level: 0 }] };
   const assets: Record<string, string> = {};
@@ -272,7 +291,7 @@ function readManifest(raw: Uint8Array) {
   if (!object(manifest) || manifest.format !== FORMAT) throw broken();
   const version = manifest.version;
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw broken();
-  if (version <= 8)
+  if (version <= 13)
     return normalizeManifest(manifest, version);
   throw new Error(`O formato .wbs v${version} precisa de uma versão mais recente do WhiteboardStruct.`);
 }
@@ -305,6 +324,11 @@ function normalizeManifest(manifest: Record<string, unknown>, version: number) {
   if (version < 5 && items.some(item => item.kind === 'ink' && hasInkPressure(item.points))) throw broken();
   if (version < 6 && items.some(item => item.kind === 'text' && hasTextBoxStyle(item))) throw broken();
   if (version < 8 && items.some(item => item.kind === 'note')) throw broken();
+  if (version < 9 && items.some(item => item.kind === 'equation')) throw broken();
+  if(version<10 && items.some(item=>item.kind==='image' && (item.crop!==undefined || item.turn!==undefined)))throw broken();
+  if (version < 11 && items.some(item => item.kind === 'edge' && (item.fromPort !== undefined || item.toPort !== undefined))) throw broken();
+  if (version < 12 && items.some(item => item.kind === 'edge' && styledEdge(item))) throw broken();
+  if (version < 13 && items.some(item=>item.kind==='shape'&&(item.shape==='input-output'||item.shape==='document'))) throw broken();
   if (!validObjectIds(items)) throw broken();
   const shapes = new Set(items.filter((i) => i.kind === 'shape').map((i) => i.id));
   if (items.some((i) => i.kind === 'edge' && (!shapes.has(i.from) || !shapes.has(i.to)))) throw broken();

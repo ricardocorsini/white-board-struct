@@ -135,7 +135,7 @@ def check_mind_map(browser, url, output):
         exported.value.save_as(path)
         map_item = package_map(path, stroke)
         button(page, "Voltar para Meus quadros").click()
-        saved = page.get_by_role("button", name=re.compile("Aula de fundações"))
+        saved = page.locator('.board-open').filter(has_text=re.compile("Aula de fundações"))
         expect(saved.locator('img[src^="data:image/"]')).to_be_visible()
         saved.click()
         expect_package_on(page, map_item, stroke)

@@ -7,8 +7,9 @@ import type { MinimapProjection, ViewSize } from './minimap';
 import { IconButton } from './ui';
 
 type Drag = { id: number; projection: MinimapProjection; offset: Point };
-const colors = {
+const colors: Record<Exclude<Item['kind'], 'edge'>, string> = {
   ink: '#704b68', text: '#526078', shape: '#5b62a6', image: '#287f76', 'mind-map': '#4678a0', note: '#ad782e',
+  equation: '#7b4a9e',
 };
 
 export function BoardMinimap({ items, camera, view, onNavigate, onFit, onClose }: {

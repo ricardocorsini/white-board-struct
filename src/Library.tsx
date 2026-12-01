@@ -13,14 +13,29 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Star,
   Type,
 } from 'lucide-react';
 import { blank, initialCamera, lesson } from './model';
-import { canPick, importPackage, listCards, native, openWorkspace, workspaceOptions } from './storage';
+import { canPick, importPackage, listCards, native, openWorkspace, workspaceOptions,readLocalSetting,writeLocalSetting } from './storage';
 import type { Entry, LibraryEntry, Mode, OpenBoard, Workspace } from './storage';
 import { Brand, IconButton, OpenFileButton, errorMessage } from './ui';
 import { DesktopOpen } from './DesktopOpen';
 import { RecoveryList } from './RecoveryList';
+import {defaultPreferences,readPreferences,preferencesKey,isFavorite,toggleFavorite,visibleLibrary} from './library-preferences';
+import type {LibraryPreferences} from './library-preferences';
+
+function CardPreview({entry}:{entry:LibraryEntry}){
+  const host=useRef<HTMLDivElement>(null),[visible,setVisible]=useState(false);
+  useEffect(()=>{const node=host.current;if(!node)return;
+    if(typeof IntersectionObserver==='undefined'){setVisible(true);return;}
+    const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){setVisible(true);observer.disconnect()}},{rootMargin:'150px'});
+    observer.observe(node);return()=>observer.disconnect();
+  },[]);
+  return <div className="card-thumb" ref={host}>{entry.card?.preview?(visible?<img src={entry.card.preview} alt="" loading="lazy" decoding="async"/>:<FileIcon size={30}/>):<><FileIcon size={30}/><span>{entry.readError?'Falha de leitura':'Prévia indisponível'}</span></>}</div>;
+}
+import {TemplateGallery} from './TemplateGallery';
+import {isTemplateFile,templateDocument} from './template-model';
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -223,19 +238,37 @@ export function Library({
     [loading, setLoading] = useState(true),
     [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [cardsSpace,setCardsSpace]=useState('');
+  const [preferenceState,setPreferenceState]=useState<{id:string;value:LibraryPreferences;ready:boolean}>({id:'',value:defaultPreferences(),ready:false});
+  const prefsRef=useRef(preferenceState),writeQueue=useRef<Promise<unknown>>(Promise.resolve());
+  const prefsReady=preferenceState.id===space.id&&preferenceState.ready;
+  const preferences=prefsReady?preferenceState.value:defaultPreferences();
+  useEffect(()=>{let active=true;const initial={id:space.id,value:defaultPreferences(),ready:false};prefsRef.current=initial;setPreferenceState(initial);
+    void readLocalSetting(preferencesKey(space.id)).then(value=>{if(active){const next={id:space.id,value:readPreferences(value),ready:true};prefsRef.current=next;setPreferenceState(next)}})
+      .catch(()=>{if(active){const next={...initial,ready:true};prefsRef.current=next;setPreferenceState(next);notice('Não foi possível ler as preferências desta pasta. Os quadros continuam disponíveis.')}});
+    return()=>{active=false};
+  },[space.id,notice]);
+  function updatePreferences(update:(previous:LibraryPreferences)=>LibraryPreferences){
+    const state=prefsRef.current;if(state.id!==space.id||!state.ready)return;
+    const next={...state,value:update(state.value)};prefsRef.current=next;setPreferenceState(next);
+    const key=preferencesKey(space.id),value=next.value;
+    writeQueue.current=writeQueue.current.catch(()=>{}).then(()=>writeLocalSetting(key,value)).catch(()=>notice('Não foi possível guardar as preferências. Tente alterar o filtro novamente.'));
+  }
+  const currentCards=cardsSpace===space.id?cards:[],shown=visibleLibrary(currentCards,preferences);
+  const [modelsOpen,setModelsOpen]=useState(false);
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
     listCards(space)
       .then((v) => {
-        if (active) setCards(v);
+        if (active) setCards(v.filter(e=>!isTemplateFile(e.name)));
       })
       .catch((e) => {
         if (active) setError(errorMessage(e));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) {setLoading(false);setCardsSpace(space.id);}
       });
     return () => {
       active = false;
@@ -301,11 +334,16 @@ export function Library({
           <section className="saved-section">
             <div className="section-heading">
               <h2>
-                Quadros salvos <span className="count">{cards.length}</span>
+                Quadros salvos <span className="count">{currentCards.length}</span>
               </h2>
               <IconButton label="Atualizar lista" onClick={() => setRefresh((n) => n + 1)}>
                 <RefreshCw size={16} />
               </IconButton>
+            </div>
+            <div className="library-filters" role="search" aria-label="Encontrar aulas">
+              <label>Buscar aulas<input type="search" aria-label="Buscar por título ou arquivo" maxLength={240} value={preferences.query} disabled={!prefsReady} onChange={e=>updatePreferences(p=>({...p,query:e.target.value}))} placeholder="Título ou nome do arquivo"/></label>
+              <label className="favorites-filter"><input type="checkbox" checked={preferences.onlyFavorites} disabled={!prefsReady} onChange={e=>updatePreferences(p=>({...p,onlyFavorites:e.target.checked}))}/>Só favoritos</label>
+              <label>Ordenar por<select aria-label="Ordenar aulas" value={preferences.order} disabled={!prefsReady} onChange={e=>updatePreferences(p=>({...p,order:e.target.value==='title'?'title':'modified'}))}><option value="modified">Última modificação</option><option value="title">Título</option></select></label>
             </div>
             {error ? (
               <div className="empty-library">
@@ -316,11 +354,11 @@ export function Library({
                   Tentar novamente
                 </button>
               </div>
-            ) : loading ? (
+            ) : loading || cardsSpace!==space.id || !prefsReady ? (
               <div className="empty-library">
                 <p>Carregando quadros…</p>
               </div>
-            ) : !cards.length ? (
+            ) : !currentCards.length ? (
               <div className="empty-library">
                 <div className="empty-icon">
                   <FilePlus2 size={28} />
@@ -331,18 +369,16 @@ export function Library({
                   <Plus size={16} /> Criar quadro em branco
                 </button>
               </div>
-            ) : (
+            ) : !shown.length ? <div className="empty-library"><h3>Nenhuma aula encontrada</h3><p>Altere a busca ou o filtro de favoritos.</p><button className="btn outline" onClick={()=>updatePreferences(p=>({...p,query:'',onlyFavorites:false}))}>Limpar filtros</button></div> : (
               <div className="board-cards">
-                {cards.map((f) => (
-                  <button
+                {shown.map((f) => (
+                  <article
                     className="board-card"
                     key={f.name}
-                    onClick={() => void open(f)}
                     title={f.name}
                   >
-                    <div className="card-thumb">
-                      {f.card?.preview ? <img src={f.card.preview} alt="" /> : <FileIcon size={30} />}
-                    </div>
+                    <button className="board-open" onClick={()=>void open(f)}>
+                    <CardPreview entry={f}/>
                     <div className="card-info">
                       <h3>{f.card?.title || f.name}</h3>
                       {f.card && <small className="card-filename">{f.name}</small>}
@@ -353,13 +389,17 @@ export function Library({
                         }).format(f.modified)}
                         {f.card && ` · ${f.card.count} ${f.card.count === 1 ? 'objeto' : 'objetos'}`}
                       </small>
+                      {f.readError&&<small className="card-read-error">Falha ao ler o arquivo. Tente atualizar ou abrir para conferir.</small>}
                     </div>
-                  </button>
+                    </button>
+                    <button className="card-favorite" aria-label={`${isFavorite(f,preferences)?'Remover favorito':'Favoritar'} ${f.card?.title||f.name}`} aria-pressed={isFavorite(f,preferences)} onClick={()=>updatePreferences(p=>toggleFavorite(f,p))}><Star size={18} fill={isFavorite(f,preferences)?'currentColor':'none'}/></button>
+                  </article>
                 ))}
               </div>
             )}
           </section>
           <aside className="template-section">
+            <button className="btn outline" onClick={()=>setModelsOpen(true)}>Galeria de modelos</button>
             <h2>Modelo de aula</h2>
             <button
               className="template-card"
@@ -379,6 +419,7 @@ export function Library({
           </aside>
         </div>
       </main>
+      {modelsOpen&&<TemplateGallery space={space} mode="create" onClose={()=>setModelsOpen(false)} onChoose={(board,title)=>onBoard(templateDocument(board,title))}/>}
     </Shell>
   );
 }

@@ -5,11 +5,32 @@ import { imageTypes, MAX_IMAGE, validImage } from './archive';
 import { scenePreviewFrame } from './png-size';
 import type { PngFrame } from './png-size';
 import { paintOrder } from './stacking';
-import { boardFontFamily, captionFont, captionLayout, captionSlant, captionWeight, prepareBoardFonts } from './text-box';
+import { boardFontFamily, captionFont, captionLayout, captionSlant, captionWeight, prepareBoardFonts, textWidth } from './text-box';
 import type { CaptionContent } from './text-box';
 import { noteLayout, notePapers, noteRadius } from './notes';
 import { appearance, visiblePitch } from './background';
 import type { Background } from './background';
+import { renderEquation } from './equation';
+import type { Equation } from './model';
+import { PictureGraphic } from './PictureGraphic';
+import { pictureFrame } from './picture';
+import { routeBox } from './edge-path';
+import type { EdgeLine } from './edge-path';
+import { shapeGeometry,shapeLabel } from './shapes';
+
+function EquationGraphic({ equation }: { equation: Equation }) {
+  const [url,setUrl]=useState<string>(),[error,setError]=useState(false);
+  useEffect(()=>{
+    let active=true;setUrl(undefined);setError(false);
+    void renderEquation(equation).then(r=>{if(active)setUrl(r.url);}).catch(()=>{if(active)setError(true);});
+    return()=>{active=false;};
+  },[equation.source,equation.size,equation.color]);
+  return <g role="img" aria-label={`Equação: ${equation.source}`} data-equation-ready={!!url}>
+    <rect width={equation.w} height={equation.h} fill={error?'#fee2e2':'transparent'} />
+    {url?<image href={url} width={equation.w} height={equation.h} preserveAspectRatio="none" />
+      :<text y="14" fontSize="12">{error?'Equação com erro: editar fonte':'Preparando equação…'}</text>}
+  </g>;
+}
 
 export const boardPaper = '#fefefd';
 export const boardGrid = { size: 24, center: 0, radius: 1, color: '#d5d7de' };
@@ -48,8 +69,15 @@ function figureFill(color: string) {
   const c = [1, 3, 5].map((i) => Math.round(parseInt(color.slice(i, i + 2), 16) * 0.13 + 255 * 0.87));
   return `rgb(${c.join(',')})`;
 }
-export const shapeText = (i: Figure) =>
-  labelLines(i.label, i.w * (i.shape === 'decision' ? 0.65 : 0.85), 18);
+export const shapeText = (i: Figure) => {
+  if(i.shape!=='input-output'&&i.shape!=='document')return labelLines(i.label,i.w*(i.shape==='decision'?.65:.85),18);
+  const width=shapeLabel(i).w;
+  return labelLines(i.label.replace(/\//g,'/ '),width,18,600).flatMap(line=>{
+    const result:string[]=[];let part='';
+    for(const char of line){if(part&&textWidth(part+char,18,600)>width){result.push(part);part='';}part+=char;}
+    return [...result,part];
+  });
+};
 const mapInk = '#394ad0';
 const mapLink = '#6875bc';
 const topicBaseline = (height: number, lines: number, n: number) =>
@@ -188,12 +216,28 @@ function NoteGlyph({ note, editing }: { note: Note; editing?: boolean }) {
   );
 }
 
-const Glyph = memo(function Glyph({ i, line, url, activeTopic, interactive, editingText }: {
-  i: Item; line?: [Point, Point]; url?: string; activeTopic?: string; interactive?: boolean; editingText?: boolean;
+const Glyph = memo(function Glyph({ i, line, url, activeTopic, interactive, editingText, equationSvg }: {
+  i: Item; line?: EdgeLine; url?: string; activeTopic?: string; interactive?: boolean; editingText?: boolean; equationSvg?:string;
 }) {
   if (i.kind === 'mind-map') return <MindMapGlyph map={i} activeTopic={activeTopic} interactive={interactive} />;
   if (i.kind === 'edge') {
     if (!line) return null;
+    if (line.route) {
+      const r=line.route, label=r.label;
+      return <g data-item={i.id} data-kind="edge">
+        <path data-edge-hit="" d={r.d} stroke="transparent" strokeWidth="15" fill="none" />
+        <path data-edge-path="" d={r.d} fill="none" stroke={i.color} strokeWidth={edgeStroke}
+          strokeDasharray={i.dash==='dotted'?'1 7':undefined} strokeLinecap="round" strokeLinejoin="round" />
+        {r.tips.map((p,n)=><path key={n} data-edge-tip="" d={`M${p[0].x} ${p[0].y}L${p[1].x} ${p[1].y}L${p[2].x} ${p[2].y}`}
+          fill="none" stroke={i.color} strokeWidth={edgeStroke} strokeLinecap="round" strokeLinejoin="round" />)}
+        {label && <g data-edge-label="" role="img" aria-label={`Rótulo da conexão: ${i.label}`}>
+          <rect x={label.x} y={label.y} width={label.w} height={label.h} rx="4" fill={boardPaper} />
+          <text x={label.x+label.w/2} y={label.y+20} fill={i.color} textAnchor="middle" fontSize="14" fontWeight="600">
+            {label.lines.map((text,n)=><tspan key={n} x={label.x+label.w/2} dy={n?19:0}>{text}</tspan>)}
+          </text>
+        </g>}
+      </g>;
+    }
     const [a, b] = line,
       tip = arrow(a, b);
     return (
@@ -214,7 +258,18 @@ const Glyph = memo(function Glyph({ i, line, url, activeTopic, interactive, edit
   if (i.kind === 'ink') {
     child = <InkPaths ink={i} />;
   } else if (i.kind === 'image') {
-    child = <image href={url} width={i.w} height={i.h} preserveAspectRatio="none" aria-label={i.alt} />;
+    // Paint through a pattern so hidden source pixels do not enlarge the SVG
+    // object's geometry/focus box. The visible rectangle is the selectable box.
+    const pattern=`picture-${i.id}`;
+    child=<>
+      <defs aria-hidden="true"><pattern id={pattern} width={i.w} height={i.h} patternUnits="userSpaceOnUse"
+        viewBox={`0 0 ${i.w} ${i.h}`} preserveAspectRatio="none">
+        <PictureGraphic picture={i} url={url}/>
+      </pattern></defs>
+      <rect width={i.w} height={i.h} fill={`url(#${pattern})`} role="img" aria-label={i.alt}/>
+    </>;
+  } else if (i.kind === 'equation') {
+    child = equationSvg?<g role="img" aria-label={`Equação: ${i.source}`} dangerouslySetInnerHTML={{__html:equationSvg}}/>:<EquationGraphic equation={i} />;
   } else if (i.kind === 'note') {
     child = <NoteGlyph note={i} editing={editingText} />;
   } else if (i.kind === 'text') {
@@ -228,19 +283,20 @@ const Glyph = memo(function Glyph({ i, line, url, activeTopic, interactive, edit
   } else {
     const paint = { fill: figureFill(i.color), stroke: i.color, strokeWidth: shapeStroke };
     const lines = shapeText(i);
+    const label=shapeLabel(i);
     child = (
       <>
-        {i.shape === 'process' ? (
+        {i.shape==='input-output'||i.shape==='document'?<path d={shapeGeometry(i.shape,i.w,i.h).d} {...paint}/>:i.shape === 'process' ? (
           <rect width={i.w} height={i.h} rx={7} {...paint} />
         ) : i.shape === 'terminal' ? (
           <ellipse cx={i.w / 2} cy={i.h / 2} rx={i.w / 2} ry={i.h / 2} {...paint} />
         ) : (
           <polygon points={`${i.w / 2},0 ${i.w},${i.h / 2} ${i.w / 2},${i.h} 0,${i.h / 2}`} {...paint} />
         )}
-        <svg width={i.w} height={i.h} overflow="hidden" pointerEvents="none">
+        <svg x={label.x} y={label.y} width={label.w} height={label.h} overflow="hidden" pointerEvents="none">
           <text fill="#26334b" textAnchor="middle" fontSize="18" fontWeight="600">
             {lines.map((l, n) => (
-              <tspan key={n} x={i.w / 2} y={shapeBaseline(i.h, lines.length, n)}>
+              <tspan key={n} x={label.w / 2} y={shapeBaseline(label.h, lines.length, n)}>
                 {l}
               </tspan>
             ))}
@@ -252,6 +308,7 @@ const Glyph = memo(function Glyph({ i, line, url, activeTopic, interactive, edit
   return (
     <g
       data-item={i.id} data-kind={i.kind} data-group={i.group} data-locked={i.locked || undefined}
+      tabIndex={interactive && i.kind === 'shape' ? -1 : undefined}
       transform={`translate(${i.x} ${i.y})`}
     >
       {child}
@@ -335,6 +392,7 @@ function paintedBounds(item: Item, lines: ReturnType<typeof edges>): Bounds | un
   if (item.kind === 'edge') {
     const line = lines.get(item.id);
     if (!line) return;
+    if (line.route) return pad(routeBox(line.route),edgeStroke/2);
     const [a, b] = line, { left, right } = arrow(a, b);
     const xs = [a.x, b.x, left.x, right.x], ys = [a.y, b.y, left.y, right.y];
     const x = Math.min(...xs), y = Math.min(...ys);
@@ -343,6 +401,7 @@ function paintedBounds(item: Item, lines: ReturnType<typeof edges>): Bounds | un
   if (item.kind === 'ink') return paintedInkBounds(item);
   const box = bounds(item)!;
   if (item.kind === 'shape') {
+    if (item.shape==='input-output'||item.shape==='document')return pad(box,shapeStroke*2);
     if (item.shape !== 'decision') return pad(box, shapeStroke / 2);
     // The live SVG uses a miter join, with bevel fallback above the default limit of four.
     const diagonal = Math.hypot(item.w, item.h);
@@ -394,6 +453,10 @@ export function rasterScene(board: RasterBoard, scope?: RasterScope) {
 }
 
 type RasterScene = ReturnType<typeof rasterScene>;
+// Static exports share the editor's actual glyphs, with all resources supplied locally.
+export function StaticScene({scene,urls,equations}:{scene:RasterScene;urls:Record<string,string>;equations:Record<string,string>}){
+  return <>{paintOrder(scene.items).map(i=><Glyph key={i.id} i={i} line={i.kind==='edge'?scene.lines.get(i.id):undefined} url={i.kind==='image'?urls[i.asset]:undefined} equationSvg={equations[i.id]}/>)}</>;
+}
 
 function paintInk(ctx: CanvasRenderingContext2D, ink: Ink) {
   const outline = pressureInkPath(ink);
@@ -445,6 +508,19 @@ async function paintScene(ctx: CanvasRenderingContext2D, scene: RasterScene) {
     if (i.kind === 'edge') {
       const line = scene.lines.get(i.id);
       if (!line) continue;
+      if (line.route) {
+        const r=line.route,p=r.points,label=r.label;
+        ctx.strokeStyle=i.color;ctx.lineWidth=edgeStroke;ctx.setLineDash(i.dash==='dotted'?[1,7]:[]);
+        ctx.beginPath();ctx.moveTo(p[0].x,p[0].y);
+        if(r.control)ctx.quadraticCurveTo(r.control.x,r.control.y,p.at(-1)!.x,p.at(-1)!.y);
+        else p.slice(1).forEach(at=>ctx.lineTo(at.x,at.y));
+        ctx.stroke();ctx.setLineDash([]);
+        for(const tip of r.tips){ctx.beginPath();ctx.moveTo(tip[0].x,tip[0].y);ctx.lineTo(tip[1].x,tip[1].y);ctx.lineTo(tip[2].x,tip[2].y);ctx.stroke();}
+        if(label){ctx.fillStyle=boardPaper;ctx.fillRect(label.x,label.y,label.w,label.h);
+          ctx.fillStyle=i.color;ctx.font='600 14px Barlow, sans-serif';ctx.textAlign='center';
+          label.lines.forEach((text,n)=>ctx.fillText(text,label.x+label.w/2,label.y+20+n*19));ctx.textAlign='start';}
+        continue;
+      }
       const [a, b] = line;
       const tip = arrow(a, b);
       ctx.strokeStyle = i.color;
@@ -468,6 +544,7 @@ async function paintScene(ctx: CanvasRenderingContext2D, scene: RasterScene) {
       paintNote(ctx, i);
     } else if (i.kind === 'shape') {
       ctx.beginPath();
+      const outline=i.shape==='input-output'||i.shape==='document'?new Path2D(shapeGeometry(i.shape,i.w,i.h).d):undefined;
       if (i.shape === 'terminal') ctx.ellipse(i.w / 2, i.h / 2, i.w / 2, i.h / 2, 0, 0, Math.PI * 2);
       else if (i.shape === 'process') ctx.roundRect(0, 0, i.w, i.h, { x: Math.min(7, i.w / 2), y: Math.min(7, i.h / 2) });
       else {
@@ -478,27 +555,36 @@ async function paintScene(ctx: CanvasRenderingContext2D, scene: RasterScene) {
         ctx.closePath();
       }
       ctx.fillStyle = figureFill(i.color);
-      ctx.fill();
+      if(outline)ctx.fill(outline);else ctx.fill();
       ctx.lineWidth = shapeStroke;
       ctx.lineJoin = 'miter';
       ctx.miterLimit = 4;
       ctx.strokeStyle = i.color;
-      ctx.stroke();
+      if(outline)ctx.stroke(outline);else ctx.stroke();
       ctx.beginPath();
-      ctx.rect(0, 0, i.w, i.h);
+      const label=shapeLabel(i);
+      ctx.rect(label.x,label.y,label.w,label.h);
       ctx.clip();
       ctx.fillStyle = '#26334b';
       ctx.font = '600 18px Barlow, sans-serif';
       ctx.textAlign = 'center';
       const lines = shapeText(i);
-      lines.forEach((l, n) => ctx.fillText(l, i.w / 2, shapeBaseline(i.h, lines.length, n)));
+      lines.forEach((l, n) => ctx.fillText(l,label.x+label.w/2,label.y+shapeBaseline(label.h,lines.length,n)));
+    } else if (i.kind === 'equation') {
+      const rendered=await renderEquation(i),image=new Image();image.src=rendered.url;await image.decode();
+      ctx.drawImage(image,0,0,i.w,i.h);
     } else if (i.kind === 'image') {
       let image = images.get(i.asset);
       if (!image) {
         image = await loadImage(scene.assets[i.asset]);
         images.set(i.asset, image);
       }
-      ctx.drawImage(image, 0, 0, i.w, i.h);
+      const {turn,crop,width,height}=pictureFrame(i);
+      if(turn===1){ctx.translate(i.w,0);ctx.rotate(Math.PI/2);}
+      else if(turn===2){ctx.translate(i.w,i.h);ctx.rotate(Math.PI);}
+      else if(turn===3){ctx.translate(0,i.h);ctx.rotate(3*Math.PI/2);}
+      ctx.drawImage(image,crop.x*image.naturalWidth,crop.y*image.naturalHeight,
+        crop.w*image.naturalWidth,crop.h*image.naturalHeight,0,0,width,height);
     } else {
       drawMindMap(ctx, i);
     }
