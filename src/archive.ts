@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import type { UnzipFileFilter, Zippable } from 'fflate';
 import { minMapFitZoom, defaultGrid, initialCamera, MAX_MIND_MAP_LABEL, MAX_MIND_MAP_TOPICS, mindMapChildren, withBranchSides, usedImageIds } from './model.ts';
-import type { Asset, Board, BoardDocument, BoardScene, Camera, Item, MindMapTopic } from './model.ts';
+import type { Asset, Board, BoardDocument, BoardScene, Camera, Item, MindMapTopic, TopicAppearance } from './model.ts';
 import { isSceneRect, MAX_SCENE_TITLE } from './board-scenes.ts';
 import { hasInkPressure } from './ink-pressure.ts';
 import { hasTextBoxStyle, textBoxMaxLength, textBoxMaxWidth, textBoxMinWidth } from './text-box.ts';
@@ -50,10 +50,20 @@ function isTopic(v: unknown): v is MindMapTopic {
     (v.pin === undefined || (v.parentId !== null && point(v.pin))) &&
     (v.collapsed === undefined || typeof v.collapsed === 'boolean') &&
     (v.side === undefined || v.side === 'right' || v.side === 'left') &&
+    (v.appearance === undefined || validTopicAppearance(v.appearance)) &&
     string(v.label, MAX_MIND_MAP_LABEL) && !!v.label.trim();
+}
+function validTopicAppearance(v: unknown): v is TopicAppearance {
+  return object(v) && Object.keys(v).every(key => ['color','background','shape','strokeWidth','symbol','outline'].includes(key)) &&
+    (v.color === undefined || color(v.color)) && (v.background === undefined || color(v.background)) &&
+    (v.shape === undefined || ['rounded','rectangle','ellipse'].includes(String(v.shape))) &&
+    (v.strokeWidth === undefined || [1,2,3].includes(Number(v.strokeWidth))) &&
+    (v.symbol === undefined || ['none','data','hypothesis','verification','star','check','question'].includes(String(v.symbol))) &&
+    (v.outline === undefined || typeof v.outline === 'boolean');
 }
 function validMindMap(v: Record<string, unknown>): boolean {
   if (v.layoutMode !== undefined && !['radial', 'org', 'list'].some(mode => mode === v.layoutMode)) return false;
+  if (v.theme !== undefined && !['classic','data','hypothesis','verification'].includes(String(v.theme))) return false;
   if (!id(v.rootId) || !Array.isArray(v.topics) || v.topics.length > MAX_MIND_MAP_TOPICS || !v.topics.every(isTopic))
     return false;
   const root = v.topics.find((topic) => topic.id === v.rootId);
@@ -202,6 +212,7 @@ function writeManifest(board: Board, camera: Camera, assets: Record<string, stri
   if (snap !== undefined && typeof snap !== 'boolean') throw broken();
   const maps = items.filter((item) => item.kind === 'mind-map');
   if (!maps.every(isItem)) throw broken();
+  const mapAppearance = maps.some(map => map.theme !== undefined || map.topics.some(topic => topic.appearance !== undefined));
   const captions = items.filter(item => item.kind === 'text');
   if (!captions.every(isItem)) throw broken();
   const notes = items.filter(item => item.kind === 'note');
@@ -218,7 +229,7 @@ function writeManifest(board: Board, camera: Camera, assets: Record<string, stri
   if(!styled.every(isItem))throw broken();
   const newShapes=items.filter(item=>item.kind==='shape'&&(item.shape==='input-output'||item.shape==='document'));
   if(!newShapes.every(isItem))throw broken();
-  const version = newShapes.length ? 13 : styled.length ? 12 : anchored.length ? 11 : transformed.length ? 10 : equations.length ? 9 : notes.length ? 8
+  const version = mapAppearance ? 14 : newShapes.length ? 13 : styled.length ? 12 : anchored.length ? 11 : transformed.length ? 10 : equations.length ? 9 : notes.length ? 8
     : background !== undefined || snap !== undefined ? 7 : captions.some(hasTextBoxStyle) ? 6
     : items.some(item => item.kind === 'ink' && hasInkPressure(item.points)) ? 5
     : items.some(item => item.kind === 'ink' && (item.opacity !== undefined || item.tip !== undefined)) ? 4
@@ -291,7 +302,7 @@ function readManifest(raw: Uint8Array) {
   if (!object(manifest) || manifest.format !== FORMAT) throw broken();
   const version = manifest.version;
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw broken();
-  if (version <= 13)
+  if (version <= 14)
     return normalizeManifest(manifest, version);
   throw new Error(`O formato .wbs v${version} precisa de uma versão mais recente do WhiteboardStruct.`);
 }

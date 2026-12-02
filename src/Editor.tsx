@@ -1801,7 +1801,7 @@ export function Editor({
                           <option key={t.id} value={'child:' + t.id}>{t.label}</option>)}
                       </optgroup>}
                     </select>
-                    <button type="button" onClick={() => setLayoutOpen(true)}>Disposição do mapa</button>
+                    <button type="button" onClick={() => setLayoutOpen(true)}>Aparência e disposição</button>
                     <button type="button" onClick={() => canvas.current?.fit(projected?.id === item.id ? projected : item)}>
                       Ajustar este mapa à tela
                     </button>

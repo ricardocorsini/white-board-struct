@@ -58,11 +58,19 @@ export type Port = 'auto' | 'north' | 'east' | 'south' | 'west';
 export type BranchLayout = 'org' | 'list';
 export type MapLayoutMode = 'radial' | BranchLayout;
 type BranchSide = 'left' | 'right';
-export type MindMapTopic = { id: string; parentId: string | null; label: string; pin?: Point; layoutMode?: BranchLayout; collapsed?: boolean; side?: BranchSide };
+export type MapTheme = 'classic' | 'data' | 'hypothesis' | 'verification';
+export type TopicShape = 'rounded' | 'rectangle' | 'ellipse';
+export type TopicSymbol = 'none' | 'data' | 'hypothesis' | 'verification' | 'star' | 'check' | 'question';
+export type TopicAppearance = {
+  color?: string; background?: string; shape?: TopicShape; strokeWidth?: 1 | 2 | 3;
+  symbol?: TopicSymbol; outline?: boolean;
+};
+export type MindMapTopic = { id: string; parentId: string | null; label: string; pin?: Point; layoutMode?: BranchLayout; collapsed?: boolean; side?: BranchSide; appearance?: TopicAppearance };
 export type MindMap = Protection & Point & {
   id: string;
   kind: 'mind-map';
   layoutMode?: MapLayoutMode;
+  theme?: MapTheme;
   rootId: string;
   topics: MindMapTopic[];
 };

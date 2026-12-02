@@ -26,7 +26,7 @@ export function moveBranch(map: MindMap, id: string, targetId: string, placement
   // Reordering lines in the outline preserves each sibling's side on the radial canvas.
   const neighborSide = keepSide && parentId === source.parentId ? source.side : target.side ?? source.side;
   const side = parentId === map.rootId ? neighborSide : undefined;
-  const moved: MindMapTopic = { id, label: source.label, parentId, ...(source.pin && { pin: source.pin }), ...(source.layoutMode && { layoutMode: source.layoutMode }), ...(source.collapsed && { collapsed: true }) };
+  const moved: MindMapTopic = { ...source, id, label: source.label, parentId, ...(source.pin && { pin: source.pin }), ...(source.layoutMode && { layoutMode: source.layoutMode }), ...(source.collapsed && { collapsed: true }) };
   if (side) moved.side = side;
   topics.splice(index, 0, moved);
   return revealTopic(withBranchSides({ ...map, topics }), id);
@@ -66,7 +66,7 @@ export function branchMaps(map: MindMap, selected: ReadonlySet<string>): MindMap
     const ids = descendants(map, root.id);
     const origin = topicCenter(map, root.id);
     return withBranchSides({ ...map, id: uid(), layoutMode: effectiveLayout(map, root.id), rootId: root.id, topics: map.topics.filter(t => ids.has(t.id))
-      .map(t => t === root ? { id: t.id, label: t.label, parentId: null, ...(t.collapsed && { collapsed: true }) } : translatePin(t, -origin.x, -origin.y)) });
+      .map(t => t === root ? { ...t, parentId: null, pin: undefined } : translatePin(t, -origin.x, -origin.y)) });
   });
 }
 
@@ -75,7 +75,7 @@ export function graftBranch(map: MindMap, parentId: string, branch: MindMap) {
     throw new Error('O destino é inválido ou o mapa excederia o limite de tópicos.');
   const ids = new Map(branch.topics.map(t => [t.id, uid()]));
   const topics = branch.topics.map(t => ({
-    id: ids.get(t.id)!, label: t.label,
+    id: ids.get(t.id)!, label: t.label, ...(t.appearance && { appearance: { ...t.appearance } }),
     ...(t.layoutMode && { layoutMode: t.layoutMode }),
     ...(t.id === branch.rootId && branch.layoutMode && branch.layoutMode !== 'radial' && { layoutMode: branch.layoutMode }), ...(t.collapsed && { collapsed: true }), parentId: t.parentId === null ? parentId : ids.get(t.parentId)!,
   }));

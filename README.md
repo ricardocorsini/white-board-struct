@@ -32,6 +32,13 @@ aceitam Tab e Enter/Espaço. As duas formas novas têm área de texto e portas q
 seguem o contorno, também nas miniaturas e no PNG. São guardadas no `.wbs` v13;
 os arquivos v1–v12 continuam aceitos.
 
+Temas do mapa mental usam cores, formas e símbolos nomeados para distinguir Dados,
+Hipóteses e Verificação também em escala de cinza. Em **Aparência e disposição**,
+escolha um tema, altere cores e forma do tópico selecionado, copie e cole aparência
+ou restaure o estilo herdado. As exceções locais prevalecem sobre o estilo do ramo,
+que prevalece sobre o tema. Um contorno acompanha os descendentes visíveis e se
+ajusta ao recolher ou mover tópicos. A aparência fica no `.wbs` v14.
+
 Selecione uma forma para mostrar quatro alças **Próxima etapa**. Clique, ou
 foque uma alça e pressione Enter/Espaço, escolha a forma vizinha e confirme o
 rótulo com Ctrl+Enter. A etapa e a ligação entram juntas no histórico. O caminho,
@@ -279,7 +286,7 @@ Selecione um mapa e clique em **Tópicos** para editar a mesma hierarquia em lis
 
 Cole um roteiro de várias linhas com **Ctrl+V** fora de um campo de texto, ou use **Importar roteiro** na lista. Cada linha vira um tópico. Uma tabulação ou um grupo de espaços indica um nível, e linhas em branco são ignoradas. Ajuste o texto ou a largura do recuo na prévia se houver um salto de nível. Com um tópico selecionado, o roteiro entra como subtópicos dele. Sem mapa selecionado, é criado um mapa com o título informado. Uma linha colada em um mapa vira um único subtópico. Dentro de um título em edição, a colagem preenche o campo normalmente. **Desfazer** remove a importação em um passo.
 
-Em **Disposição do mapa**, escolha **Mapa radial**, **Organograma** ou **Lista vertical**. Para mostrar, por exemplo, uma sequência de tarefas dentro de um organograma, selecione o tópico responsável e escolha **Lista vertical** na seção do ramo. **Herdar disposição** devolve o ramo à organização do pai. Cada mudança pode ser desfeita e fica salva no arquivo da aula.
+Em **Aparência e disposição**, escolha **Mapa radial**, **Organograma** ou **Lista vertical**. Para mostrar, por exemplo, uma sequência de tarefas dentro de um organograma, selecione o tópico responsável e escolha **Lista vertical** na seção do ramo. **Herdar disposição** devolve o ramo à organização do pai. Cada mudança pode ser desfeita e fica salva no arquivo da aula.
 
 Em **Operações do ramo**, **Destacar ramo** cria outro mapa no quadro com o tópico e seus descendentes. Selecione a raiz desse mapa e use **Anexar a um tópico** para escolher o novo pai e a ordem entre seus filhos. Para manter um ramo ao lado de uma figura sem perder a ligação com o pai, use **Fixar posição** e clique na prévia ou informe as coordenadas em relação à raiz. **Voltar ao layout automático** libera essa posição. Confira a prévia antes de aplicar ou pressione Esc para cancelar.
 
@@ -342,7 +349,7 @@ Quadros sem mapas, cenas ou estilos novos continuam no formato **v1**, usado pel
 | Entrada do ZIP | Contrato |
 | --- | --- |
 | `card.json` | Primeiro registro, gravado sem compressão. Contém `title`, `count` e uma `preview` opcional em data URL. A biblioteca lê no máximo os primeiros 64 KiB. Um cartão ausente ou ilegível permite listar a aula pelo nome do arquivo. |
-| `board.json` | JSON UTF-8 com `format` igual a `WhiteboardStruct`, `version` de `1` a `10`, `board` e `camera`. O quadro contém `id`, `title`, `created`, `grid`, `items` em ordem de desenho e `assets`, que associa cada ID de mídia ao tipo MIME. A partir de v7, `background` opcional guarda `style`, `color` e `step`, e `snap` opcional guarda o encaixe. Em v9, equações guardam fonte LaTeX, tamanho, cor e dimensões. Em v10, imagens podem guardar `crop` normalizado e `turn` em quartos de volta. |
+| `board.json` | JSON UTF-8 com `format` igual a `WhiteboardStruct`, `version` de `1` a `14`, `board` e `camera`. O quadro contém `id`, `title`, `created`, `grid`, `items` em ordem de desenho e `assets`, que associa cada ID de mídia ao tipo MIME. A partir de v7, `background` opcional guarda `style`, `color` e `step`, e `snap` opcional guarda o encaixe. Em v9, equações guardam fonte LaTeX, tamanho, cor e dimensões. Em v10, imagens podem guardar `crop` normalizado e `turn` em quartos de volta. |
 | `assets/<id>.<ext>` | Uma entrada por mídia usada. Dois objetos de imagem podem referenciar os mesmos bytes pelo campo `asset`. As extensões são `png`, `jpg`, `webp` e `gif`. |
 
 O leitor v1 aceita a ausência da grade (ligada), da câmera (centro em 0, 0 e zoom de 100%) e do catálogo de mídias (vazio). Uma referência de imagem exige a mídia correspondente. Arestas guardam os IDs das duas formas em `from` e `to`. IDs repetidos, relações sem destino ou valores inválidos impedem a abertura.
