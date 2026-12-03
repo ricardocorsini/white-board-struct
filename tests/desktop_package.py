@@ -89,11 +89,12 @@ class LinuxWindow:
         def picker():
             for item in self.elements():
                 role, name = item.getRoleName(), (item.name or "").lower()
-                if role == "file chooser" or role == "dialog" and name.startswith(("open", "abrir", "select file")):
+                if (role in ("file chooser", "dialog") and name.startswith(("open", "abrir", "select file"))
+                        and item.getState().contains(pyatspi.STATE_SHOWING)):
                     return item
             return None
 
-        until(picker, "seletor nativo de PDF")
+        chooser = until(picker, "seletor nativo de PDF")
         # The Linux package test runs inside xvfb with the X11 GTK backend.
         x11, xtst = c.CDLL("libX11.so.6"), c.CDLL("libXtst.so.6")
         x11.XOpenDisplay.argtypes = [c.c_char_p]
@@ -103,7 +104,15 @@ class LinuxWindow:
         x11.XKeysymToKeycode.argtypes = [c.c_void_p, c.c_ulong]
         x11.XKeysymToKeycode.restype = c.c_ubyte
         xtst.XTestFakeKeyEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
-        x11.XFlush.argtypes = x11.XCloseDisplay.argtypes = [c.c_void_p]
+        x11.XDefaultRootWindow.argtypes = [c.c_void_p]
+        x11.XDefaultRootWindow.restype = c.c_ulong
+        x11.XQueryTree.argtypes = [c.c_void_p, c.c_ulong, c.POINTER(c.c_ulong), c.POINTER(c.c_ulong),
+                                  c.POINTER(c.POINTER(c.c_ulong)), c.POINTER(c.c_uint)]
+        x11.XFetchName.argtypes = [c.c_void_p, c.c_ulong, c.POINTER(c.c_char_p)]
+        x11.XFree.argtypes = [c.c_void_p]
+        x11.XSetInputFocus.argtypes = [c.c_void_p, c.c_ulong, c.c_int, c.c_ulong]
+        x11.XSync.argtypes = [c.c_void_p, c.c_int]
+        x11.XCloseDisplay.argtypes = [c.c_void_p]
         display = x11.XOpenDisplay(None)
         assert display, "display X11 indisponível"
         def keys(*names):
@@ -113,15 +122,42 @@ class LinuxWindow:
                 xtst.XTestFakeKeyEvent(display, code, 1, 0)
             for code in reversed(codes):
                 xtst.XTestFakeKeyEvent(display, code, 0, 0)
-            x11.XFlush(display)
+            x11.XSync(display, 0)
+
+        def matching_window():
+            root, parent, children, total = c.c_ulong(), c.c_ulong(), c.POINTER(c.c_ulong)(), c.c_uint()
+            assert x11.XQueryTree(display, x11.XDefaultRootWindow(display), c.byref(root), c.byref(parent),
+                                  c.byref(children), c.byref(total))
+            try:
+                for index in reversed(range(total.value)):
+                    title = c.c_char_p()
+                    if x11.XFetchName(display, children[index], c.byref(title)) and title.value:
+                        name = title.value.decode('utf-8', 'replace')
+                        x11.XFree(title)
+                        if name == chooser.name:
+                            return children[index]
+            finally:
+                if children:
+                    x11.XFree(children)
+            return None
 
         def location():
-            for item in self.elements():
-                if item.getRoleName() == "text" and item.getState().contains(pyatspi.STATE_FOCUSED):
-                    return item.queryEditableText()
+            todo = list(chooser)
+            while todo:
+                item = todo.pop()
+                if item is None:
+                    continue
+                todo.extend(item)
+                state = item.getState()
+                if state.contains(pyatspi.STATE_EDITABLE) and state.contains(pyatspi.STATE_SHOWING):
+                    if state.contains(pyatspi.STATE_FOCUSED) or "location" in (item.name or "").lower():
+                        return item.queryEditableText()
             return None
 
         try:
+            native = until(matching_window, "janela do seletor GTK")
+            x11.XSetInputFocus(display, native, 2, 0)
+            x11.XSync(display, 0)
             keys("Control_L", "l")
             entry = until(location, "campo de caminho no seletor de PDF")
             assert entry.setTextContents(str(path)), path
@@ -151,11 +187,27 @@ class WindowsWindow:
         return item.get_value() if item is not None else None
 
     def choose_file(self, path):
-        self.click("Importar páginas de PDF")
-        picker = self.desktop.window(title_re=r"(?i)^(open|abrir)(?: files?| arquivo)?$", class_name="#32770")
-        entry = picker.child_window(auto_id="1148", control_type="Edit")
-        until(lambda: entry.wrapper_object(), "campo de nome no seletor de PDF").set_edit_text(str(path))
-        picker.child_window(auto_id="1", control_type="Button").invoke()
+        from pywinauto import Desktop
+        from pywinauto.keyboard import send_keys
+
+        native = Desktop(backend="win32")
+        previous = {window.handle for window in native.windows()}
+        # WebView2 requires a trusted gesture to open an HTML file input.
+        trigger = until(lambda: self.find("Importar páginas de PDF"), "botão de importação de PDF")
+        trigger.click_input()
+
+        def dialog():
+            for window in native.windows(class_name="#32770"):
+                if window.handle not in previous and window.is_visible():
+                    return window
+            return None
+
+        picker = until(dialog, "janela de seleção de PDF no Windows")
+        picker.set_focus()
+        # The standard file dialog opens with its filename field focused.
+        send_keys('^a')
+        send_keys(str(path), with_spaces=True, vk_packet=True)
+        send_keys('{ENTER}')
 
 
 def make_lesson(path, title, version=1):
@@ -234,6 +286,8 @@ def check_pdf(ui, root, saved):
     until(lambda: ui.find("Novo quadro"), "biblioteca após a importação")
     launch(saved)
     until(lambda: ui.title() == "Aula da biblioteca", "reabertura sem o PDF de origem")
+    ui.click("Cenas")
+    ui.click("Ir para cena apostila-nativa · página 3")
     until(lambda: ui.find("apostila-nativa · página 3", contains=True), "nome acessível de página reaberta")
 
 
