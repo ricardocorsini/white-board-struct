@@ -17,6 +17,7 @@ import { pictureFrame } from './picture';
 import { routeBox } from './edge-path';
 import type { EdgeLine } from './edge-path';
 import { shapeGeometry,shapeLabel } from './shapes';
+import { branchOutlines, resolveTopicAppearance, symbolGlyphs, symbolNames } from './map-appearance';
 
 function EquationGraphic({ equation }: { equation: Equation }) {
   const [url,setUrl]=useState<string>(),[error,setError]=useState(false);
@@ -95,6 +96,7 @@ function MindMapGlyph({ map, activeTopic, interactive }: {
     return total;
   }
   count(map.rootId);
+  const outlines = branchOutlines(map);
   return (
     <g
       data-item={map.id} data-kind="mind-map" data-group={map.group} data-locked={map.locked || undefined}
@@ -103,14 +105,18 @@ function MindMapGlyph({ map, activeTopic, interactive }: {
       aria-label={interactive ? `Mapa mental: ${nodes[0].topic.label}` : undefined}
       aria-describedby={interactive ? 'mind-map-keyboard-help' : undefined}
     >
+      {outlines.map(({ id, bounds }) => <rect key={`outline-${id}`} data-branch-outline={id}
+        x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} rx="18"
+        fill="none" stroke="#6875bc" strokeWidth="2" strokeDasharray="7 5" pointerEvents="none" />)}
       {links.map(({ id, path, offset }) => (
         <g key={id} fill="none" transform={offset ? `translate(${offset.x} ${offset.y})` : undefined}>
           <path d={path} stroke="transparent" strokeWidth="14" />
-          <path d={path} stroke={mapLink} strokeWidth={mapLinkStroke} />
+          <path d={path} stroke={resolveTopicAppearance(map, id).color} strokeWidth={mapLinkStroke} />
         </g>
       ))}
       {nodes.map(({ topic, x, y, w, h, level, lines }) => {
         const root = topic.id === map.rootId, active = topic.id === activeTopic;
+        const style = resolveTopicAppearance(map, topic.id);
         const siblings = topic.parentId === null ? undefined : children.get(topic.parentId);
         return (
           <g
@@ -119,7 +125,7 @@ function MindMapGlyph({ map, activeTopic, interactive }: {
             data-topic-active={active || undefined}
             transform={`translate(${x} ${y})`}
             role={interactive ? 'treeitem' : 'img'}
-            aria-label={topic.label}
+            aria-label={`${topic.label}${style.symbol !== 'none' ? `, símbolo: ${symbolNames[style.symbol]}` : ''}`}
             tabIndex={interactive ? (topic.id === (activeTopic ?? map.rootId) ? 0 : -1) : undefined}
             aria-expanded={interactive && children.has(topic.id) ? !topic.collapsed : undefined}
             aria-description={topic.collapsed ? `${counts.get(topic.id)} descendentes ocultos` : undefined}
@@ -129,12 +135,13 @@ function MindMapGlyph({ map, activeTopic, interactive }: {
             aria-setsize={interactive ? siblings?.length ?? 1 : undefined}
           >
             <title>{topic.label}</title>
-            <rect
-              width={w} height={h} rx={12}
-              fill={root ? mapInk : '#eef0ff'}
-              stroke={active ? '#26334b' : mapInk}
-              strokeWidth={active ? 3 : 1.5}
-            />
+            {style.shape === 'ellipse' ? <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2}
+              fill={root ? style.color : style.background} stroke={active ? '#26334b' : style.color}
+              strokeWidth={active ? 3 : style.strokeWidth} /> : <rect width={w} height={h}
+              rx={style.shape === 'rounded' ? 12 : 0} fill={root ? style.color : style.background}
+              stroke={active ? '#26334b' : style.color} strokeWidth={active ? 3 : style.strokeWidth} />}
+            {style.symbol !== 'none' && <text x="10" y="18" fontSize="14" fontWeight="700" aria-hidden="true"
+              pointerEvents="none" data-topic-symbol={style.symbol}>{symbolGlyphs[style.symbol]}</text>}
             <text
               fill={root ? '#fff' : '#26334b'}
               textAnchor="middle"
@@ -144,7 +151,7 @@ function MindMapGlyph({ map, activeTopic, interactive }: {
               aria-hidden="true"
             >
               {lines.map((line, n) => (
-                <tspan key={n} x={w / 2} y={topicBaseline(h, lines.length, n)}>{line}</tspan>
+                <tspan key={n} x={w / 2 + (style.symbol !== 'none' ? 5 : 0)} y={topicBaseline(h, lines.length, n)}>{line}</tspan>
               ))}
             </text>
             {interactive && children.has(topic.id) && (
@@ -362,27 +369,34 @@ export async function imageAsset(file: File) {
 }
 function drawMindMap(ctx: CanvasRenderingContext2D, map: MindMap) {
   const { nodes, links } = layoutMindMap(map);
-  ctx.strokeStyle = mapLink;
-  ctx.lineWidth = mapLinkStroke;
-  for (const { path, offset } of links) {
+  for (const { id, bounds } of branchOutlines(map)) {
+    ctx.save(); ctx.strokeStyle = resolveTopicAppearance(map, id).color; ctx.lineWidth = 2;
+    ctx.setLineDash([7, 5]); ctx.beginPath(); ctx.roundRect(bounds.x, bounds.y, bounds.w, bounds.h, 18); ctx.stroke(); ctx.restore();
+  }
+  for (const { id, path, offset } of links) {
     ctx.save();
     if (offset) ctx.translate(offset.x, offset.y);
+    ctx.strokeStyle = resolveTopicAppearance(map, id).color;
+    ctx.lineWidth = mapLinkStroke;
     ctx.stroke(new Path2D(path));
     ctx.restore();
   }
   for (const { topic, x, y, w, h, lines } of nodes) {
     const root = topic.id === map.rootId;
+    const style = resolveTopicAppearance(map, topic.id);
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 12);
-    ctx.fillStyle = root ? mapInk : '#eef0ff';
+    if (style.shape === 'ellipse') ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+    else ctx.roundRect(x, y, w, h, style.shape === 'rounded' ? 12 : 0);
+    ctx.fillStyle = root ? style.color : style.background;
     ctx.fill();
-    ctx.strokeStyle = mapInk;
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = style.color;
+    ctx.lineWidth = style.strokeWidth;
     ctx.stroke();
     ctx.fillStyle = root ? '#fff' : '#26334b';
     ctx.font = `600 ${topicFontSize}px Barlow, sans-serif`;
     ctx.textAlign = 'center';
-    lines.forEach((line, n) => ctx.fillText(line, x + w / 2, y + topicBaseline(h, lines.length, n)));
+    if (style.symbol !== 'none') { ctx.font = '700 14px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(symbolGlyphs[style.symbol], x + 10, y + 18); ctx.font = `600 ${topicFontSize}px Barlow, sans-serif`; ctx.textAlign = 'center'; }
+    lines.forEach((line, n) => ctx.fillText(line, x + w / 2 + (style.symbol !== 'none' ? 5 : 0), y + topicBaseline(h, lines.length, n)));
   }
 }
 const pad = (b: Bounds, inset: number): Bounds =>
@@ -412,7 +426,7 @@ function paintedBounds(item: Item, lines: ReturnType<typeof edges>): Bounds | un
     const x = strokeExtent(item.h), y = strokeExtent(item.w);
     return { x: box.x - x, y: box.y - y, w: box.w + 2 * x, h: box.h + 2 * y };
   }
-  if (item.kind === 'mind-map') return pad(box, mapLinkStroke / 2);
+  if (item.kind === 'mind-map') return pad(box, 14);
   return box;
 }
 

@@ -1807,7 +1807,7 @@ export function Editor({
                       else if (action === 'focus' || action === 'search') startView(action);
                       else if (action.startsWith('depth:')) applyExpansion(item, setMapDepth(item, Number(action.slice(6))), topic.id);
                       else if (action === 'copy' || action === 'paste' || action === 'duplicate') {
-                        canvas.current?.branchAction(action);
+                        canvas.current?.branchAction(action, item.id, topic.id);
                       } else if (action.startsWith('child:')) {
                         relocate(item, topic.id, action.slice(6), 'child');
                       } else runBranchCommand(item, topic.id, action as BranchCommand);
@@ -1834,7 +1834,7 @@ export function Editor({
                           <option key={t.id} value={'child:' + t.id}>{t.label}</option>)}
                       </optgroup>}
                     </select>
-                    <button type="button" onClick={() => setLayoutOpen(true)}>Disposição do mapa</button>
+                    <button type="button" onClick={() => setLayoutOpen(true)}>Aparência e disposição</button>
                     <button type="button" onClick={() => canvas.current?.fit(projected?.id === item.id ? projected : item)}>
                       Ajustar este mapa à tela
                     </button>
