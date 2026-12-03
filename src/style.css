@@ -1041,7 +1041,8 @@ dialog[aria-label="Estojo de ferramentas"] { width: min(720px, calc(100vw - 28px
   color: var(--primary-dark);
   background: var(--primary-soft);
 }
-.board-scenes {
+.board-scenes,
+.board-object-panel {
   position: absolute;
   z-index: 7;
   right: 17px;
@@ -1056,19 +1057,28 @@ dialog[aria-label="Estojo de ferramentas"] { width: min(720px, calc(100vw - 28px
   background: #fff;
   box-shadow: 0 5px 20px #1e294525;
 }
-.board-scenes > header {
+.board-scenes > header,
+.board-object-panel > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding-inline: 4px;
 }
-.board-scenes h2 { font-size: 18px; }
+.board-scenes h2,
+.board-object-panel h2 { font-size: 18px; }
 .board-scenes > p {
   padding: 3px 4px 9px;
   color: var(--sub);
   font-size: 14px;
 }
+.board-object-panel > p { padding: 3px 4px 9px; color: var(--sub); font-size: 13px; }
+.board-object-panel ol { list-style: none; display: grid; gap: 5px; padding: 0; margin: 0; max-height: min(55vh, 520px); overflow: auto; }
+.board-object-panel li button { width: 100%; min-height: 36px; padding: 7px 9px; text-align: left; overflow-wrap: anywhere;
+  border: 1px solid #dce0e7; border-radius: 6px; background: #fff; color: inherit; }
+.board-object-panel li button:hover,
+.board-object-panel li button:focus-visible { border-color: #394ad0; background: #f8f9ff; }
+.board-object-panel li button[aria-pressed="true"] { border-color: #394ad0; background: #eef0ff; }
 .board-scenes .scene-capture {
   width: 100%;
   min-height: 36px;
@@ -1634,7 +1644,7 @@ dialog :is(.conflict-error, .annotation-exit-error) { margin-top: 10px; color: #
     bottom: 9px;
     max-width: calc(100% - 16px);
   }
-  .board-scenes { right: 8px; bottom: 56px; }
+  .board-scenes, .board-object-panel { right: 8px; bottom: 56px; }
   .canvas-note {
     left: 9px;
     bottom: 16px;

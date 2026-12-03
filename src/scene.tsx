@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Asset, Board, Bounds, Figure, Ink, Item, MindMap, Note, Point } from './model';
+import { objectAccessibleName } from './board-object-list';
 import { bounds, edges, inkOpacity, inkTipData, labelLines, layoutMindMap, mindMapChildren, paintedInkBounds, pathData, pressureInkPath, topicFontSize, topicLineHeight } from './model';
 import { imageTypes, MAX_IMAGE, validImage } from './archive';
 import { scenePreviewFrame } from './png-size';
@@ -102,6 +103,7 @@ function MindMapGlyph({ map, activeTopic, interactive }: {
       role={interactive ? 'tree' : undefined}
       aria-label={interactive ? `Mapa mental: ${nodes[0].topic.label}` : undefined}
       aria-describedby={interactive ? 'mind-map-keyboard-help' : undefined}
+      tabIndex={interactive ? -1 : undefined}
     >
       {links.map(({ id, path, offset }) => (
         <g key={id} fill="none" transform={offset ? `translate(${offset.x} ${offset.y})` : undefined}>
@@ -216,15 +218,17 @@ function NoteGlyph({ note, editing }: { note: Note; editing?: boolean }) {
   );
 }
 
-const Glyph = memo(function Glyph({ i, line, url, activeTopic, interactive, editingText, equationSvg }: {
+const Glyph = memo(function Glyph({ i, line, url, activeTopic, interactive, editingText, equationSvg, board }: {
   i: Item; line?: EdgeLine; url?: string; activeTopic?: string; interactive?: boolean; editingText?: boolean; equationSvg?:string;
+  board?: Board;
 }) {
   if (i.kind === 'mind-map') return <MindMapGlyph map={i} activeTopic={activeTopic} interactive={interactive} />;
   if (i.kind === 'edge') {
     if (!line) return null;
     if (line.route) {
       const r=line.route, label=r.label;
-      return <g data-item={i.id} data-kind="edge">
+      return <g data-item={i.id} data-kind="edge" role={interactive ? 'group' : undefined}
+        aria-label={interactive && board ? objectAccessibleName(board, i) : undefined} tabIndex={interactive ? -1 : undefined}>
         <path data-edge-hit="" d={r.d} stroke="transparent" strokeWidth="15" fill="none" />
         <path data-edge-path="" d={r.d} fill="none" stroke={i.color} strokeWidth={edgeStroke}
           strokeDasharray={i.dash==='dotted'?'1 7':undefined} strokeLinecap="round" strokeLinejoin="round" />
@@ -241,7 +245,8 @@ const Glyph = memo(function Glyph({ i, line, url, activeTopic, interactive, edit
     const [a, b] = line,
       tip = arrow(a, b);
     return (
-      <g data-item={i.id} data-kind="edge">
+      <g data-item={i.id} data-kind="edge" role={interactive ? 'group' : undefined}
+        aria-label={interactive && board ? objectAccessibleName(board, i) : undefined} tabIndex={interactive ? -1 : undefined}>
         <path d={`M${a.x} ${a.y}L${b.x} ${b.y}`} stroke="transparent" strokeWidth="15" fill="none" />
         <path
           d={`M${a.x} ${a.y}L${b.x} ${b.y}M${tip.left.x} ${tip.left.y}L${b.x} ${b.y}L${tip.right.x} ${tip.right.y}`}
@@ -308,7 +313,9 @@ const Glyph = memo(function Glyph({ i, line, url, activeTopic, interactive, edit
   return (
     <g
       data-item={i.id} data-kind={i.kind} data-group={i.group} data-locked={i.locked || undefined}
-      tabIndex={interactive && i.kind === 'shape' ? -1 : undefined}
+      role={interactive ? 'group' : undefined}
+      aria-label={interactive && board ? objectAccessibleName(board, i) : undefined}
+      tabIndex={interactive ? -1 : undefined}
       transform={`translate(${i.x} ${i.y})`}
     >
       {child}
@@ -330,6 +337,7 @@ export function Scene({ board, focusedTopic, interactive, editingText }: {
           editingText={editingText === i.id}
           key={i.id}
           i={i}
+          board={board}
           line={i.kind === 'edge' ? lines.get(i.id) : undefined}
           url={i.kind === 'image' ? urls[i.asset] : undefined}
           activeTopic={focusedTopic?.mapId === i.id ? focusedTopic.topicId : undefined}

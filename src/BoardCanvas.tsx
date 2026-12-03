@@ -60,6 +60,7 @@ export type CanvasActions = {
   edit(): void;
   duplicate(): void;
   focusTopic(mapId: string, topicId: string, reveal?: boolean): void;
+  focusItem(id: string): void;
 };
 type Props = {
   onInsertStep(id:string):void;
@@ -448,6 +449,27 @@ export function BoardCanvas(p: Props) {
       setCamera({ ...cam, x: cam.x + dx / cam.zoom, y: cam.y + dy / cam.zoom });
     }
   }
+  function focusItem(id: string) {
+    const target = area.current?.querySelector<SVGGElement>(`[data-item="${CSS.escape(id)}"]`);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    const frame = host.current?.getBoundingClientRect(), box = target.getBoundingClientRect();
+    if (!frame) return;
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    const dx = x < frame.left + 24 || x > frame.right - 24 ? x - frame.left - frame.width / 2 : 0;
+    const dy = y < frame.top + 24 || y > frame.bottom - 24 ? y - frame.top - frame.height / 2 : 0;
+    if (dx || dy) {
+      const cam = camera.current;
+      setCamera({ ...cam, x: cam.x + dx / cam.zoom, y: cam.y + dy / cam.zoom });
+    }
+  }
+  useEffect(() => {
+    const active = document.activeElement;
+    const activeId = active instanceof SVGElement ? active.getAttribute('data-item') : null;
+    if (!activeId || p.selected.length !== 1 || p.selected[0] === activeId) return;
+    const nextId = p.selected[0];
+    requestAnimationFrame(() => focusItem(nextId));
+  }, [p.selected]);
   async function insertImages(files: File[], point?: Point) {
     if (!files.length || p.present || p.sceneFrame) return;
     finish();
@@ -509,7 +531,7 @@ export function BoardCanvas(p: Props) {
     },
     zoom: (factor) => setCamera(zoomAt(camera.current, factor, { x: view.w / 2, y: view.h / 2 }, view)),
     images: (files) => insertImages(files),
-    focusTopic, branchAction,
+    focusTopic, focusItem, branchAction,
     edit() {
       const i = p.current().items.find((i) => i.id === primary);
       if (i?.kind === 'edge') connections.current?.edit();
@@ -1143,6 +1165,11 @@ export function BoardCanvas(p: Props) {
           if (topicId && mapId) {
             p.select(mapId, topicId);
             if (p.tool !== 'select') p.setTool('select');
+            return;
+          }
+          const itemId = e.target.closest('[data-item]')?.getAttribute('data-item');
+          if (itemId && p.tool === 'select') {
+            p.select(itemId);
           }
         }}
         onPointerDown={pointerDown}
@@ -1346,13 +1373,17 @@ export function BoardCanvas(p: Props) {
             if (e.key === 'Escape') {
               e.preventDefault();
               e.stopPropagation();
+              const id = editRef.current?.item.id;
               editTo(null);
-              area.current?.focus();
+              if (id) requestAnimationFrame(() => focusItem(id));
+              else area.current?.focus();
             }
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
+              const id = editRef.current?.item.id;
               finishEdit();
-              area.current?.focus();
+              if (id) requestAnimationFrame(() => focusItem(id));
+              else area.current?.focus();
             }
           }}
         />

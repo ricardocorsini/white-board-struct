@@ -64,6 +64,7 @@ import {BoardSearch} from './BoardSearch';
 import {locateTarget} from './board-search';
 import type {SearchTarget} from './board-search';
 import { BoardScenesPanel, SceneTitleDialog } from './BoardScenes';
+import { BoardObjectList } from './BoardObjectList';
 import type { ScenePrompt } from './BoardScenes';
 import { SceneFrameCoordinates, SceneFrameToolbar } from './SceneFrameControls';
 import { ScenePresentation } from './ScenePresentation';
@@ -286,6 +287,8 @@ export function Editor({
   const [selection, setSelection] = useState<string[]>([]),
     [selectedTopic, setSelectedTopic] = useState<string>(),
     [help, setHelp] = useState(false);
+  const helpReturnFocus = useRef<HTMLElement | SVGElement | null>(null);
+  const helpReturnItemId = useRef<string | null>(null);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const snap = !!board.snap;
   const [presentation, setPresentation] = useState<PresentationView>();
@@ -333,10 +336,12 @@ export function Editor({
   const [outlinePaste, setOutlinePaste] = useState<OutlinePaste>();
   const [exportDoc, setExportDoc] = useState<{ board: Board; selected: string[] }>();
   const [scenesOpen, setScenesOpen] = useState(false);
+  const [objectsOpen, setObjectsOpen] = useState(false);
   const [scenePrompt, setScenePrompt] = useState<ScenePrompt>();
   const [sceneFrame, setSceneFrame] = useState<SceneFrameEdit>();
   const [sceneCoordinates, setSceneCoordinates] = useState<Bounds>();
   const scenesButton = useRef<HTMLButtonElement>(null);
+  const objectsButton = useRef<HTMLButtonElement>(null);
   const outlineTree = useRef<HTMLDivElement>(null);
   const [topicPrompt, setTopicPrompt] = useState<TopicPrompt | null>(null);
   const [exit, setExit] = useState<Destination | null>(null),
@@ -498,6 +503,35 @@ export function Editor({
     setScenesOpen(false);
     scenesButton.current?.focus({ preventScroll: true });
   }
+  function closeObjects() {
+    setObjectsOpen(false);
+    objectsButton.current?.focus({ preventScroll: true });
+  }
+  function openHelp() {
+    const active = document.activeElement;
+    helpReturnFocus.current = active instanceof HTMLElement || active instanceof SVGElement ? active : null;
+    helpReturnItemId.current = active instanceof SVGElement ? active.getAttribute('data-item') : null;
+    setHelp(true);
+  }
+  function closeHelp() {
+    setHelp(false);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const target = helpReturnFocus.current;
+        const itemId = helpReturnItemId.current;
+        helpReturnFocus.current = null;
+        helpReturnItemId.current = null;
+        if (itemId) {
+          const item = document.querySelector<SVGGElement>(`[data-item="${CSS.escape(itemId)}"]`);
+          if (item) item.focus({ preventScroll: true });
+          else if (target?.isConnected) target.focus({ preventScroll: true });
+          else canvas.current?.focus();
+        }
+        else if (target?.isConnected) target.focus({ preventScroll: true });
+        else canvas.current?.focus();
+      });
+    });
+  }
   function openPdf(file: File) {
     if (present || busy || sceneFrame || mode || outlineMap) return;
     try {
@@ -594,6 +628,12 @@ export function Editor({
     setOutlineId(undefined);
     setSelection(withGroups(current(), ids));
     setSelectedTopic(undefined);
+  }
+  function focusBoardObject(id: string) {
+    canvas.current?.finish();
+    selectMany([id]);
+    setTool('select');
+    requestAnimationFrame(() => canvas.current?.focusItem(id));
   }
   function toggleItem(id: string) {
     const b = current(), group = new Set(withGroups(b, [id]));
@@ -1321,7 +1361,7 @@ export function Editor({
         return;
       }
       if (e.key === '?') {
-        setHelp(true);
+        openHelp();
         return;
       }
       if (e.key === '0') {
@@ -2025,7 +2065,7 @@ export function Editor({
             aria-controls={minimapOpen ? 'board-minimap' : undefined}
             onClick={() => {
               if (minimapOpen) closeMinimap();
-              else { canvas.current?.finish(); setScenesOpen(false); setMinimapOpen(true); }
+              else { canvas.current?.finish(); setScenesOpen(false); setObjectsOpen(false); setMinimapOpen(true); }
             }}><MapIcon /></button>}
           {!present && !mode && !sceneFrame && (
             <button className="btn quiet scene-toggle" type="button" ref={scenesButton}
@@ -2033,13 +2073,24 @@ export function Editor({
               aria-controls={scenesOpen ? 'board-scenes' : undefined}
               onClick={() => {
                 if (scenesOpen) closeScenes();
-                else { setMinimapOpen(false); setScenesOpen(true); }
+                else { setMinimapOpen(false); setObjectsOpen(false); setScenesOpen(true); }
               }}>
               <ListOrdered /> <span>Cenas</span>
             </button>
           )}
+          {!present && !mode && !sceneFrame && (
+            <button className="btn quiet scene-toggle" type="button" ref={objectsButton}
+              aria-label="Lista de objetos" title="Lista de objetos do quadro" aria-expanded={objectsOpen}
+              aria-controls={objectsOpen ? 'board-objects' : undefined}
+              onClick={() => {
+                if (objectsOpen) closeObjects();
+                else { canvas.current?.finish(); setMinimapOpen(false); setScenesOpen(false); setObjectsOpen(true); }
+              }}>
+              <ListTree /> <span>Objetos</span>
+            </button>
+          )}
           {!present && !sceneFrame && (
-            <IconButton label="Atalhos do teclado" onClick={() => setHelp(true)}>
+            <IconButton label="Atalhos do teclado" onClick={openHelp}>
               <CircleHelp />
             </IconButton>
           )}
@@ -2051,6 +2102,9 @@ export function Editor({
             onLocate={locateScene} onRename={scene => setScenePrompt({ kind: 'rename', scene })}
             onMove={(scene, offset) => change(moveBoardScene(current(), scene.id, offset))}
             onRemove={scene => change(removeBoardScene(current(), scene.id))} />
+        )}
+        {objectsOpen && !present && !outlineMap && !mode && !sceneFrame && (
+          <BoardObjectList board={board} selected={selection} onClose={closeObjects} onFocusItem={focusBoardObject} />
         )}
       </div>
       {presentation && presentingScene && (
@@ -2101,7 +2155,7 @@ export function Editor({
       {backgroundOpen && <BackgroundDialog initial={appearance(board)} onClose={() => setBackgroundOpen(false)}
         onApply={background => { change({ ...current(), background, grid: background.style !== 'plain' }); setBackgroundOpen(false); canvas.current?.focus(); }} />}
       {help && (
-        <Modal title="Atalhos do quadro" onClose={() => setHelp(false)}>
+        <Modal title="Atalhos do quadro" onClose={closeHelp}>
           <div className="shortcut-list">
             {[
               ...tools.map((t) => [t.name, t.key]),
@@ -2119,6 +2173,8 @@ export function Editor({
               ['Agrupar / desagrupar', 'Ctrl+G / Ctrl+Shift+G'],
               ['Bloquear ou desbloquear', 'Ctrl+Shift+L'],
               ['Mover a seleção', 'Setas / Shift+setas'],
+              ['Navegar pelos objetos', 'Lista de objetos; setas; Enter'],
+              ['Abrir esta ajuda', '? ou botão Atalhos do teclado'],
               ['Salvar / exportar', 'Ctrl+S / Ctrl+Shift+S'],
               ['Aplicar favorito do estojo', '1 / 2 / 3'],
               ['Editar o texto ou a nota selecionada', 'Enter'],
