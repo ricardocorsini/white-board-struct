@@ -176,7 +176,7 @@ o encaixe continua usando o passo lógico escolhido, inclusive no fundo liso.
 
 Quadro branco infinito do OpenStruct para aulas, reuniões e apresentações. O editor e os arquivos funcionam localmente. O aplicativo usa React, TypeScript, Vite e Tauri 2.
 
-Instale ou atualize pelo **Struct Launcher**. A distribuição oficial oferece instalador NSIS por usuário para Windows x86_64 e AppImage para Linux x86_64. [Opções de instalação](https://www.openstruct.com.br/apps/whiteboardstruct#instalar) · [Notas da versão 0.2.0](.github/release-notes/v0.2.0.md)
+Instale ou atualize pelo **Struct Launcher**. A distribuição oficial oferece instalador NSIS por usuário para Windows x86_64 e AppImage para Linux x86_64. [Opções de instalação](https://www.openstruct.com.br/apps/whiteboardstruct#instalar) · [Notas da versão 0.3.0](.github/release-notes/v0.3.0.md)
 
 ## Usar o quadro
 
