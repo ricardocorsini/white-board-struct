@@ -76,6 +76,7 @@ export function graftBranch(map: MindMap, parentId: string, branch: MindMap) {
   const ids = new Map(branch.topics.map(t => [t.id, uid()]));
   const topics = branch.topics.map(t => ({
     id: ids.get(t.id)!, label: t.label,
+    ...(t.parentLabel && { parentLabel: t.parentLabel }),
     ...(t.layoutMode && { layoutMode: t.layoutMode }),
     ...(t.id === branch.rootId && branch.layoutMode && branch.layoutMode !== 'radial' && { layoutMode: branch.layoutMode }), ...(t.collapsed && { collapsed: true }), parentId: t.parentId === null ? parentId : ids.get(t.parentId)!,
   }));
@@ -83,5 +84,5 @@ export function graftBranch(map: MindMap, parentId: string, branch: MindMap) {
   const next = revealTopic(withBranchSides({ ...map, topics: [...map.topics, ...topics] }), id);
   const origin = topicCenter(next, id);
   const pins = new Map<string, Point>(branch.topics.filter(t => t.pin).map(t => [ids.get(t.id)!, translatePin(t, origin.x, origin.y).pin!]));
-  return { map: pins.size ? { ...next, topics: next.topics.map(t => pins.has(t.id) ? { ...t, pin: pins.get(t.id) } : t) } : next, id };
+  return { map: pins.size ? { ...next, topics: next.topics.map(t => pins.has(t.id) ? { ...t, pin: pins.get(t.id) } : t) } : next, id, topicIds: ids };
 }

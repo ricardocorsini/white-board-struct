@@ -9,7 +9,7 @@ import { moveItems, protectedIds } from './groups';
 import { arrangementUnits, snapMove } from './arrange';
 import type { Guide } from './arrange';
 import { checkImageCapacity } from './archive';
-import { imageAsset, InkPaths, Scene } from './scene';
+import { imageAsset, InkPaths, MapRelationLayer, Scene } from './scene';
 import { appearance, patternOrigin } from './background';
 import { BoardBackground } from './BoardBackground';
 import { SceneFrameOutline } from './SceneFrameControls';
@@ -38,6 +38,7 @@ import {stepStyle} from './quick-step';
 import type {StepStyle} from './quick-step';
 import {locateTarget} from './board-search';
 import type {SearchTarget} from './board-search';
+import { remapRelationsForCopiedTopics, removeRelationsForTopics } from './map-relations';
 
 const branchPrefix = 'WhiteboardStruct/branch-v1:';
 let localBranch = '';
@@ -101,6 +102,7 @@ type Props = {
   onPasteOutline: (text: string, at: Point) => boolean;
   outlineFocus?: (mapId: string, topicId: string) => void;
   onRenameTopic: (map: MindMap, topicId: string) => void;
+  onRevealRelation(mapId: string, topicId: string): void;
   present: boolean;
   presentationRect?: Bounds;
   annotations?: { tool: PresentationTool; strokes: readonly Ink[]; onChange(strokes: readonly Ink[]): void };
@@ -287,7 +289,10 @@ export function BoardCanvas(p: Props) {
       const source = selected.map.topics.find(t => t.id === selected.id)!;
       const result = graftBranch(selected.map, duplicate ? source.parentId ?? source.id : source.id, branch);
       const map = duplicate && source.parentId ? moveBranch(result.map, result.id, source.id, 'below') : result.map;
-      p.change(changeItem(b, map));
+      const copiedRelations = remapRelationsForCopiedTopics(fragment.mapRelations,
+        new Map([[branch.id, { mapId: map.id, topicIds: result.topicIds }]]));
+      const updated = changeItem(b, map);
+      p.change(copiedRelations.length ? { ...updated, mapRelations: [...(b.mapRelations ?? []), ...copiedRelations] } : updated);
       p.select(map.id, result.id);
       requestAnimationFrame(() => focusTopic(map.id, result.id));
     } else {
@@ -311,7 +316,11 @@ export function BoardCanvas(p: Props) {
         return;
       }
       const items = branchMaps(selected.map, new Set([selected.id]));
-      const text = branchPrefix + clipboardText({ items, assets: {} });
+      const branchTopics = new Set(items[0].kind === 'mind-map' ? items[0].topics.map(topic => topic.id) : []);
+      const mapRelations = p.current().mapRelations?.filter(relation => relation.fromMapId === selected.map.id &&
+        relation.toMapId === selected.map.id && branchTopics.has(relation.fromTopicId) && branchTopics.has(relation.toTopicId))
+        .map(relation => ({ ...relation, fromMapId: items[0].id, toMapId: items[0].id }));
+      const text = branchPrefix + clipboardText({ items, assets: {}, ...(mapRelations?.length ? { mapRelations } : {}) });
       if (action === 'duplicate') return insertBranch(text, true);
       localBranch = text;
       const board = p.current(), svg = area.current;
@@ -321,7 +330,8 @@ export function BoardCanvas(p: Props) {
         const ids = descendants(selected.map, selected.id);
         const parent = selected.map.topics.find(t => t.id === selected.id)?.parentId;
         if (!parent) return;
-        p.change(changeItem(board, { ...selected.map, topics: selected.map.topics.filter(t => !ids.has(t.id)) }));
+        const changed = changeItem(board, { ...selected.map, topics: selected.map.topics.filter(t => !ids.has(t.id)) });
+        p.change(removeRelationsForTopics(changed, new Map([[selected.map.id, ids]])));
         p.select(selected.map.id, parent);
         requestAnimationFrame(() => focusTopic(selected.map.id, parent));
       }).catch(() => p.notice('Ramo disponível nesta janela. Use Colar ramo.'));
@@ -1203,6 +1213,7 @@ export function BoardCanvas(p: Props) {
                 : undefined
             }
           />
+          <MapRelationLayer board={shown} onReveal={p.onRevealRelation} />
           {p.ruler && !p.present && !p.sceneFrame && <RulerOverlay ruler={p.ruler} zoom={z} toWorld={toWorld} onChange={p.onRuler} />}
           {searchBox&&!p.present&&<rect data-search-highlight="" x={searchBox.x-7/z} y={searchBox.y-7/z}
             width={searchBox.w+14/z} height={searchBox.h+14/z} fill="#efb74322" stroke="#bd721f" strokeWidth={3/z} pointerEvents="none"/>}

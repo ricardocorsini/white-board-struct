@@ -60,13 +60,19 @@ export type Port = 'auto' | 'north' | 'east' | 'south' | 'west';
 export type BranchLayout = 'org' | 'list';
 export type MapLayoutMode = 'radial' | BranchLayout;
 type BranchSide = 'left' | 'right';
-export type MindMapTopic = { id: string; parentId: string | null; label: string; pin?: Point; layoutMode?: BranchLayout; collapsed?: boolean; side?: BranchSide };
+export type MindMapTopic = { id: string; parentId: string | null; label: string; parentLabel?: string; pin?: Point; layoutMode?: BranchLayout; collapsed?: boolean; side?: BranchSide };
 export type MindMap = Protection & Point & {
   id: string;
   kind: 'mind-map';
   layoutMode?: MapLayoutMode;
   rootId: string;
   topics: MindMapTopic[];
+};
+/** A labeled, directed relationship between two mind-map topics. */
+export type MapRelation = {
+  id: string; fromMapId: string; fromTopicId: string; toMapId: string; toTopicId: string;
+  color: string; fromPort?: Port; toPort?: Port; route?: 'straight' | 'orthogonal' | 'curve'; bend?: Point; label: string;
+  labelPosition?: number; dash?: 'solid' | 'dotted'; startTip?: 'none' | 'arrow'; endTip?: 'none' | 'arrow';
 };
 export type Item = Ink | Caption | Note | Figure | Picture | Equation | Edge | MindMap;
 export type Asset = { mime: string; bytes: Uint8Array<ArrayBuffer> };
@@ -80,6 +86,8 @@ export type Board = {
   snap?: boolean;
   items: Item[];
   assets: Record<string, Asset>;
+  /** Optional until a board uses cross-topic relations. */
+  mapRelations?: MapRelation[];
   scenes?: BoardScene[];
 };
 export type BoardDocument = { board: Board; camera: Camera };
