@@ -44,7 +44,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { DesktopOpen } from './DesktopOpen';
 import {shapeGeometry} from './shapes';
-import { branchCommandKeys, commandTarget, descendants, moveBranch } from './map-branches';
+import { branchCommandKeys, commandTarget, descendants, moveBranch, removeBranch } from './map-branches';
 import type { BranchCommand, Placement, TopicCommand } from './map-branches';
 import { findMapTopics, mapLevels, projectMap, setMapDepth, visibleAncestor } from './map-visibility';
 import { BranchPlacementDialog } from './BranchPlacementDialog';
@@ -85,9 +85,10 @@ import { NotePapers } from './NotePapers';
 import { noteDefaultSize } from './notes';
 import {
   appendMindMapTopic, colors, createMindMap, defaultMarkerOpacity, findDirectionalMindMapTopic, insertMindMapSibling,
-  isMindMapDirection, MAX_MIND_MAP_LABEL, MAX_MIND_MAP_TOPICS, removeItems, renameMindMapTopic, uid, minMapFitZoom,
+  isMindMapDirection, MAX_MIND_MAP_LABEL, MAX_MIND_MAP_TOPICS, removeItems, renameMindMapTopic, revealTopic, uid, minMapFitZoom,
 } from './model';
-import type { Board, BoardScene, Bounds, Camera, Ink, MindMap, Note, Point, ShapeKind, Tool } from './model';
+import type { Board, BoardScene, Bounds, Camera, Ink, MindMap, Note, Point, ShapeKind, Tool, TopicAction } from './model';
+import { setTopicAction } from './map-actions';
 import { groupItems, groupOf, moveItems, setLocked, ungroupItems, unlockedIds, withGroups } from './groups';
 import { arrange, arrangeLabels, arrangementUnits } from './arrange';
 import type { ArrangeAction } from './arrange';
@@ -330,6 +331,8 @@ export function Editor({
   const [placement, setPlacement] = useState<PlacementAction>();
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [outlineId, setOutlineId] = useState<string>();
+  const [outlineReveal, setOutlineReveal] = useState<string>();
+  const [removeBranchPrompt, setRemoveBranchPrompt] = useState<{ mapId: string; id: string; parentId: string; label: string; children: number }>();
   const [outlinePaste, setOutlinePaste] = useState<OutlinePaste>();
   const [exportDoc, setExportDoc] = useState<{ board: Board; selected: string[] }>();
   const [scenesOpen, setScenesOpen] = useState(false);
@@ -429,7 +432,7 @@ export function Editor({
     : undefined;
   const outlineMap = !present && item?.kind === 'mind-map' && item.id === outlineId ? item : undefined;
   const minimapAvailable = !present && !mode && !outlineMap && !sceneFrame;
-  const shownOutline = outlineMap && (projected?.id === outlineId ? projected : outlineMap);
+  const shownOutline = outlineMap && (outlineReveal ? projectMap(outlineMap, undefined, outlineReveal) : projected?.id === outlineId ? projected : outlineMap);
   const outlineTopicId = shownOutline && visibleAncestor(shownOutline, topic?.id ?? shownOutline.rootId);
   const pasteMap = outlinePaste && 'mapId' in outlinePaste ? maps.find(map => map.id === outlinePaste.mapId) : undefined;
   const blockedTargets = useMemo(() => item?.kind === 'mind-map' && topic ? descendants(item, topic.id) : new Set<string>(), [item, topic]);
@@ -604,6 +607,7 @@ export function Editor({
   }
   function openOutline(map: MindMap, id: string) {
     canvas.current?.finish();
+    setOutlineReveal(undefined);
     requestedTopicFocus.current = { mapId: map.id, topicId: id };
     setOutlineId(map.id);
   }
@@ -611,6 +615,36 @@ export function Editor({
     if (outlineMap && outlineTopicId)
       requestedTopicFocus.current = { mapId: outlineMap.id, topicId: outlineTopicId };
     setOutlineId(undefined);
+    setOutlineReveal(undefined);
+  }
+  function changeTopicAction(mapId: string, id: string, action?: TopicAction) {
+    const b = current();
+    const map = b.items.find(item => item.id === mapId);
+    if (map?.kind !== 'mind-map') return;
+    if (map.locked) { notice('Mapa bloqueado. Desbloqueie para alterar ações.'); return; }
+    try {
+      const nextMap = setTopicAction(map, id, action);
+      const next = { ...b, items: b.items.map(item => item.id === mapId ? nextMap : item) };
+      checkBoardCapacity(next);
+      change(next);
+    } catch (error) { notice(errorMessage(error)); }
+  }
+  function askRemoveBranch(map: MindMap, id: string) {
+    const topic = map.topics.find(candidate => candidate.id === id);
+    if (map.locked || !topic || !topic.parentId) return;
+    setRemoveBranchPrompt({ mapId: map.id, id, parentId: topic.parentId, label: topic.label, children: descendants(map, id).size - 1 });
+  }
+  function confirmRemoveBranch() {
+    const prompt = removeBranchPrompt;
+    if (!prompt) return;
+    const board = current(), map = board.items.find(item => item.id === prompt.mapId);
+    if (map?.kind !== 'mind-map' || map.locked) { setRemoveBranchPrompt(undefined); return; }
+    const nextMap = removeBranch(map, prompt.id);
+    if (nextMap === map) { setRemoveBranchPrompt(undefined); return; }
+    change({ ...board, items: board.items.map(item => item.id === map.id ? nextMap : item) });
+    setSelectedTopic(prompt.parentId);
+    requestedTopicFocus.current = { mapId: map.id, topicId: prompt.parentId };
+    setRemoveBranchPrompt(undefined);
   }
   function prepareOutlinePaste(text: string, at: Point) {
     const source = text.trim();
@@ -1510,6 +1544,12 @@ export function Editor({
           <TopicOutline
             map={outlineMap} shown={shownOutline} topicId={outlineTopicId} tree={outlineTree}
             onSelect={id => { if (id !== selectedTopic) setSelectedTopic(id); }}
+            onNavigateAction={id => {
+              setOutlineReveal(id);
+              setSelectedTopic(id);
+              requestAnimationFrame(() => focusOutlineTopic(outlineTree.current, id));
+            }}
+            onChangeAction={(id, action) => changeTopicAction(outlineMap.id, id, action)}
             onEdit={command => promptTopic(outlineMap, outlineTopicId, command)}
             onMove={command => runBranchCommand(outlineMap, outlineTopicId, command, true)}
             onToggle={id => toggleTopic(outlineMap, id)}
@@ -1801,13 +1841,16 @@ export function Editor({
                       <PenLine size={16} />
                       Renomear tópico
                     </button>
+                    {topic.id !== item.rootId && <button type="button" onClick={() => askRemoveBranch(item, topic.id)} disabled={item.locked}>
+                      <Trash2 size={16} /> Excluir ramo
+                    </button>}
                     <select aria-label="Operações do ramo" value="" onChange={event => {
                       const action = event.target.value;
                       if (Object.hasOwn(placementNames, action)) setPlacement(action as PlacementAction);
                       else if (action === 'focus' || action === 'search') startView(action);
                       else if (action.startsWith('depth:')) applyExpansion(item, setMapDepth(item, Number(action.slice(6))), topic.id);
                       else if (action === 'copy' || action === 'paste' || action === 'duplicate') {
-                        canvas.current?.branchAction(action);
+                        canvas.current?.branchAction(action, item.id, topic.id);
                       } else if (action.startsWith('child:')) {
                         relocate(item, topic.id, action.slice(6), 'child');
                       } else runBranchCommand(item, topic.id, action as BranchCommand);
@@ -2189,6 +2232,13 @@ export function Editor({
       {topicPrompt && (
         <TopicDialog prompt={topicPrompt} onClose={closeTopicPrompt} onConfirm={confirmTopic} />
       )}
+      {removeBranchPrompt && <Modal title="Excluir ramo" onClose={() => setRemoveBranchPrompt(undefined)}>
+        <p>Excluir “{removeBranchPrompt.label}” e {removeBranchPrompt.children} descendentes? A operação pode ser desfeita.</p>
+        <div className="modal-buttons">
+          <button type="button" className="btn secondary" onClick={() => setRemoveBranchPrompt(undefined)}>Cancelar</button>
+          <button type="button" className="btn primary" onClick={confirmRemoveBranch}>Excluir ramo</button>
+        </div>
+      </Modal>}
       {conflict && (
         <FileConflictDialog conflict={conflict} filename={entry?.name} name={copyName} setName={setCopyName}
           busy={!!busy} error={conflictError} onClose={() => { if (!lock.current) setConflict(null); }}

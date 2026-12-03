@@ -295,6 +295,8 @@ Para revelar o conteúdo durante a aula, clique no controle ao lado de um ramo o
 
 Use **Ctrl+F** no quadro para localizar um tópico por nome. Cada resultado mostra o caminho desde a raiz. **Esc** fecha a busca ou o foco e restaura o enquadramento e a seleção. O arquivo conserva todos os tópicos e a expansão que você escolheu para a aula.
 
+Na lista **Tópicos**, registre em cada tópico uma ação com responsável, prazo civil e estado. Filtre por responsável ou estado e selecione um resultado para navegar até o tópico, mesmo dentro de um ramo recolhido. O indicador usa símbolos e descrições acessíveis, sem depender só de cor. Duplicar um ramo cria uma ação independente. Mover, excluir e desfazer conservam os dados. As ações funcionam localmente, sem conta externa, e são gravadas no `.wbs` v14.
+
 ### Recuperar uma aula interrompida
 
 Após um segundo de pausa na edição, o editor guarda um rascunho local com o quadro inteiro, as imagens e o enquadramento. Isso inclui o texto ainda aberto para digitação. **Rascunho recuperável às…** confirma que a gravação terminou. Uma falha aparece no editor com a opção **Tentar novamente**.
@@ -350,7 +352,7 @@ Quadros sem mapas, cenas ou estilos novos continuam no formato **v1**, usado pel
 | Entrada do ZIP | Contrato |
 | --- | --- |
 | `card.json` | Primeiro registro, gravado sem compressão. Contém `title`, `count` e uma `preview` opcional em data URL. A biblioteca lê no máximo os primeiros 64 KiB. Um cartão ausente ou ilegível permite listar a aula pelo nome do arquivo. |
-| `board.json` | JSON UTF-8 com `format` igual a `WhiteboardStruct`, `version` de `1` a `10`, `board` e `camera`. O quadro contém `id`, `title`, `created`, `grid`, `items` em ordem de desenho e `assets`, que associa cada ID de mídia ao tipo MIME. A partir de v7, `background` opcional guarda `style`, `color` e `step`, e `snap` opcional guarda o encaixe. Em v9, equações guardam fonte LaTeX, tamanho, cor e dimensões. Em v10, imagens podem guardar `crop` normalizado e `turn` em quartos de volta. |
+| `board.json` | JSON UTF-8 com `format` igual a `WhiteboardStruct`, `version` de `1` a `14`, `board` e `camera`. O quadro contém `id`, `title`, `created`, `grid`, `items` em ordem de desenho e `assets`, que associa cada ID de mídia ao tipo MIME. A partir de v7, `background` opcional guarda `style`, `color` e `step`, e `snap` opcional guarda o encaixe. Em v9, equações guardam fonte LaTeX, tamanho, cor e dimensões. Em v10, imagens podem guardar `crop` normalizado e `turn` em quartos de volta. |
 | `assets/<id>.<ext>` | Uma entrada por mídia usada. Dois objetos de imagem podem referenciar os mesmos bytes pelo campo `asset`. As extensões são `png`, `jpg`, `webp` e `gif`. |
 
 O leitor v1 aceita a ausência da grade (ligada), da câmera (centro em 0, 0 e zoom de 100%) e do catálogo de mídias (vazio). Uma referência de imagem exige a mídia correspondente. Arestas guardam os IDs das duas formas em `from` e `to`. IDs repetidos, relações sem destino ou valores inválidos impedem a abertura.

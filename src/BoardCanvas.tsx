@@ -50,7 +50,7 @@ export type CanvasActions = {
   hasTemporaryLasso(): boolean;
   hasPending(): boolean;
   snapshot(): Board;
-  branchAction(action: 'copy' | 'paste' | 'duplicate'): void;
+  branchAction(action: 'copy' | 'paste' | 'duplicate', mapId?: string, topicId?: string): void;
   fit(map?: MindMap): void;
   focus(): void;
   captureView(): Bounds | undefined;
@@ -273,15 +273,16 @@ export function BoardCanvas(p: Props) {
     ...b,
     items: b.items.map((v) => (v.id === i.id ? i : v)),
   });
-  function topicSelection() {
-    const map = p.current().items.find(i => i.id === primary);
-    if (map?.kind === 'mind-map' && p.topicId) return { map, id: p.topicId };
+  function topicSelection(mapId?: string, topicId?: string) {
+    const map = p.current().items.find(i => i.id === (mapId ?? primary));
+    const id = topicId ?? p.topicId;
+    if (map?.kind === 'mind-map' && id) return { map, id };
   }
-  function insertBranch(text: string, duplicate = false) {
+  function insertBranch(text: string, duplicate = false, mapId?: string, topicId?: string) {
     const fragment = readClipboardText(text.slice(branchPrefix.length));
     const branch = fragment?.items[0];
     if (!fragment || branch?.kind !== 'mind-map' || fragment.items.length !== 1) throw new Error('Ramo inválido.');
-    const b = p.current(), selected = topicSelection();
+    const b = p.current(), selected = topicSelection(mapId, topicId);
     if (selected?.map.locked) throw new Error('Mapa bloqueado. Desbloqueie para colar ramos.');
     if (selected) {
       const source = selected.map.topics.find(t => t.id === selected.id)!;
@@ -297,14 +298,14 @@ export function BoardCanvas(p: Props) {
       p.setTool('select');
     }
   }
-  function branchAction(action: 'copy' | 'paste' | 'duplicate' | 'cut') {
+  function branchAction(action: 'copy' | 'paste' | 'duplicate' | 'cut', mapId?: string, topicId?: string) {
     try {
       if (action === 'paste') {
-        if (localBranch) insertBranch(localBranch);
+        if (localBranch) insertBranch(localBranch, false, mapId, topicId);
         else p.notice('Copie um ramo primeiro ou use Ctrl+V para colar da área de transferência.');
         return;
       }
-      const selected = topicSelection();
+      const selected = topicSelection(mapId, topicId);
       if (!selected) return;
       if (selected.map.locked && action !== 'copy') {
         p.notice('Mapa bloqueado. Desbloqueie para recortar ou duplicar ramos.');
@@ -312,7 +313,7 @@ export function BoardCanvas(p: Props) {
       }
       const items = branchMaps(selected.map, new Set([selected.id]));
       const text = branchPrefix + clipboardText({ items, assets: {} });
-      if (action === 'duplicate') return insertBranch(text, true);
+      if (action === 'duplicate') return insertBranch(text, true, mapId, topicId);
       localBranch = text;
       const board = p.current(), svg = area.current;
       void navigator.clipboard.writeText(text).then(() => {

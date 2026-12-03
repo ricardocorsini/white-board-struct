@@ -39,3 +39,23 @@ test('copiar pai e filho leva uma única subárvore independente entre arquivos'
     assert.deepEqual(unpack(pack(board, initialCamera)).board, board);
   }
 });
+test('copiar um filho da raiz remove o lado externo para manter a raiz portátil válida', () => {
+  const source = example();
+  const rootChild = branchMaps(source, new Set(['A']))[0];
+  assert.equal(rootChild.topics[0].parentId, null);
+  assert.equal(rootChild.topics[0].side, undefined);
+  const text = clipboardText({ items: [rootChild], assets: {} });
+  const fragment = readClipboardText(text);
+  assert.equal(fragment.items[0].rootId, 'A');
+  assert.equal(fragment.items[0].topics[0].side, undefined);
+});
+test('mover um filho da raiz para dentro de um ramo remove o lado radial externo', () => {
+  const source = example();
+  const rootChild = source.topics.find(topic => topic.id === 'B');
+  assert.ok(rootChild.side);
+  const moved = moveBranch(source, 'B', 'Ensaios', 'child');
+  const topic = moved.topics.find(item => item.id === 'B');
+  assert.equal(topic.parentId, 'Ensaios');
+  assert.equal(topic.side, undefined);
+  assert.doesNotThrow(() => pack({ ...blank(), items: [moved] }, initialCamera));
+});

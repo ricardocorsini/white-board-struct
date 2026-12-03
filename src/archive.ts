@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import type { UnzipFileFilter, Zippable } from 'fflate';
 import { minMapFitZoom, defaultGrid, initialCamera, MAX_MIND_MAP_LABEL, MAX_MIND_MAP_TOPICS, mindMapChildren, withBranchSides, usedImageIds } from './model.ts';
-import type { Asset, Board, BoardDocument, BoardScene, Camera, Item, MindMapTopic } from './model.ts';
+import type { Asset, Board, BoardDocument, BoardScene, Camera, Item, MindMapTopic, TopicAction } from './model.ts';
 import { isSceneRect, MAX_SCENE_TITLE } from './board-scenes.ts';
 import { hasInkPressure } from './ink-pressure.ts';
 import { hasTextBoxStyle, textBoxMaxLength, textBoxMaxWidth, textBoxMinWidth } from './text-box.ts';
@@ -12,6 +12,7 @@ import { validPort, validEdgeStyle } from './connections.ts';
 import { styledEdge } from './edge-path.ts';
 import { validShape } from './shapes.ts';
 import { noteMaxTextSize, noteMaxWidth, noteMinWidth, validNotePaper } from './notes.ts';
+import { validCivilDate } from './map-actions.ts';
 
 export const EXT = '.wbs';
 export const MAX_ARCHIVE = 128 * 1024 * 1024;
@@ -50,7 +51,15 @@ function isTopic(v: unknown): v is MindMapTopic {
     (v.pin === undefined || (v.parentId !== null && point(v.pin))) &&
     (v.collapsed === undefined || typeof v.collapsed === 'boolean') &&
     (v.side === undefined || v.side === 'right' || v.side === 'left') &&
+    (v.action === undefined || validTopicAction(v.action)) &&
     string(v.label, MAX_MIND_MAP_LABEL) && !!v.label.trim();
+}
+function validTopicAction(v: unknown): v is TopicAction {
+  return object(v) && Object.keys(v).every(key => ['title','owner','dueDate','status'].includes(key)) &&
+    string(v.title, 200) && !!v.title.trim() &&
+    (v.owner === undefined || (string(v.owner, 100) && !!v.owner.trim())) &&
+    (v.dueDate === undefined || (typeof v.dueDate === 'string' && validCivilDate(v.dueDate))) &&
+    ['todo','doing','done'].includes(String(v.status));
 }
 function validMindMap(v: Record<string, unknown>): boolean {
   if (v.layoutMode !== undefined && !['radial', 'org', 'list'].some(mode => mode === v.layoutMode)) return false;
@@ -209,6 +218,7 @@ function writeManifest(board: Board, camera: Camera, assets: Record<string, stri
   if (snap !== undefined && typeof snap !== 'boolean') throw broken();
   const maps = items.filter((item) => item.kind === 'mind-map');
   if (!maps.every(isItem)) throw broken();
+  const mapActions = maps.some(map => map.topics.some(topic => topic.action !== undefined));
   const captions = items.filter(item => item.kind === 'text');
   if (!captions.every(isItem)) throw broken();
   const notes = items.filter(item => item.kind === 'note');
@@ -225,7 +235,7 @@ function writeManifest(board: Board, camera: Camera, assets: Record<string, stri
   if(!styled.every(isItem))throw broken();
   const newShapes=items.filter(item=>item.kind==='shape'&&(item.shape==='input-output'||item.shape==='document'));
   if(!newShapes.every(isItem))throw broken();
-  const version = newShapes.length ? 13 : styled.length ? 12 : anchored.length ? 11 : transformed.length ? 10 : equations.length ? 9 : notes.length ? 8
+  const version = mapActions ? 14 : newShapes.length ? 13 : styled.length ? 12 : anchored.length ? 11 : transformed.length ? 10 : equations.length ? 9 : notes.length ? 8
     : background !== undefined || snap !== undefined ? 7 : captions.some(hasTextBoxStyle) ? 6
     : items.some(item => item.kind === 'ink' && hasInkPressure(item.points)) ? 5
     : items.some(item => item.kind === 'ink' && (item.opacity !== undefined || item.tip !== undefined)) ? 4
@@ -298,7 +308,7 @@ function readManifest(raw: Uint8Array) {
   if (!object(manifest) || manifest.format !== FORMAT) throw broken();
   const version = manifest.version;
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw broken();
-  if (version <= 13)
+  if (version <= 14)
     return normalizeManifest(manifest, version);
   throw new Error(`O formato .wbs v${version} precisa de uma versão mais recente do WhiteboardStruct.`);
 }

@@ -335,13 +335,27 @@ def check_branch_moves(browser, url):
         topic_on(page, "Ensaios").click()
         topic_on(page, "Ensaios").press("Alt+ArrowLeft")
         expect(topic_on(page, "Ensaios")).to_have_attribute("aria-level", "2")
-        topic_on(page, "Ensaios").press("Control+c")
-        page.wait_for_function("async () => (await navigator.clipboard.readText()).startsWith('WhiteboardStruct/branch-v1:')")
+        expect(topic_on(page, "Ensaios")).to_have_attribute("aria-selected", "true")
+        page.evaluate("""() => {
+          window.__branchClipboardText = '';
+          Object.defineProperty(navigator.clipboard, 'writeText', {
+            configurable: true,
+            value: text => { window.__branchClipboardText = text; return Promise.resolve(); }
+          });
+        }""")
+        page.get_by_label("Operações do ramo").select_option("copy")
+        page.wait_for_function("() => window.__branchClipboardText.startsWith('WhiteboardStruct/branch-v1:')")
+        branch_clipboard = page.evaluate("() => window.__branchClipboardText")
         button(page, "Salvar").click()
         expect(page.get_by_text("Salvo na pasta", exact=True)).to_be_visible()
         button(page, "Voltar para Meus quadros").click()
         button(page, "Novo quadro").click()
-        page.get_by_test_id("canvas").press("Control+v")
+        page.evaluate("""text => {
+          const data = new DataTransfer();
+          data.setData('text/plain', text);
+          document.querySelector('[data-testid=canvas]').dispatchEvent(
+            new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: data}));
+        }""", branch_clipboard)
         expect(topic_on(page, "Ensaios")).to_have_attribute("aria-level", "1")
         expect(topic_on(page, "Solo")).to_have_attribute("aria-level", "2")
         expect(topic_on(page, "Curso")).to_have_count(0)

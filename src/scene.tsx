@@ -17,6 +17,7 @@ import { pictureFrame } from './picture';
 import { routeBox } from './edge-path';
 import type { EdgeLine } from './edge-path';
 import { shapeGeometry,shapeLabel } from './shapes';
+import { actionAccessibleName, actionGlyph } from './map-actions';
 
 function EquationGraphic({ equation }: { equation: Equation }) {
   const [url,setUrl]=useState<string>(),[error,setError]=useState(false);
@@ -111,6 +112,9 @@ function MindMapGlyph({ map, activeTopic, interactive }: {
       ))}
       {nodes.map(({ topic, x, y, w, h, level, lines }) => {
         const root = topic.id === map.rootId, active = topic.id === activeTopic;
+        const action = topic.action;
+        const description = [topic.collapsed ? `${counts.get(topic.id)} descendentes ocultos` : '',
+          action && `Ação: ${actionAccessibleName(action)}`].filter(Boolean).join('. ');
         const siblings = topic.parentId === null ? undefined : children.get(topic.parentId);
         return (
           <g
@@ -122,7 +126,7 @@ function MindMapGlyph({ map, activeTopic, interactive }: {
             aria-label={topic.label}
             tabIndex={interactive ? (topic.id === (activeTopic ?? map.rootId) ? 0 : -1) : undefined}
             aria-expanded={interactive && children.has(topic.id) ? !topic.collapsed : undefined}
-            aria-description={topic.collapsed ? `${counts.get(topic.id)} descendentes ocultos` : undefined}
+            aria-description={description || undefined}
             aria-level={interactive ? level : undefined}
             aria-selected={interactive ? active : undefined}
             aria-posinset={interactive ? (siblings?.findIndex(sibling => sibling.id === topic.id) ?? 0) + 1 : undefined}
@@ -135,6 +139,14 @@ function MindMapGlyph({ map, activeTopic, interactive }: {
               stroke={active ? '#26334b' : mapInk}
               strokeWidth={active ? 3 : 1.5}
             />
+            {action && <g data-topic-action={action.status} role="img" aria-label={`Ação: ${actionAccessibleName(action)}`}
+              transform={`translate(${w - 24} 3)`} pointerEvents="none">
+              <title>Ação: {actionAccessibleName(action)}</title>
+              <rect width="21" height="18" rx="4" fill="#fff" stroke="#26334b" strokeWidth="1" />
+              <text x="10.5" y="13" textAnchor="middle" fontSize="12" fontWeight="700" fill="#26334b">
+                {actionGlyph(action.status)}
+              </text>
+            </g>}
             <text
               fill={root ? '#fff' : '#26334b'}
               textAnchor="middle"
@@ -379,6 +391,12 @@ function drawMindMap(ctx: CanvasRenderingContext2D, map: MindMap) {
     ctx.strokeStyle = mapInk;
     ctx.lineWidth = 1.5;
     ctx.stroke();
+    if (topic.action) {
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#26334b'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(x + w - 24, y + 3, 21, 18, 4); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#26334b'; ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(actionGlyph(topic.action.status), x + w - 13.5, y + 16);
+    }
     ctx.fillStyle = root ? '#fff' : '#26334b';
     ctx.font = `600 ${topicFontSize}px Barlow, sans-serif`;
     ctx.textAlign = 'center';

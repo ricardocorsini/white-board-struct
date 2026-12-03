@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, ClipboardPaste, CornerDownRight, PenLine, Plus } from 'lucide-react';
 import { branchCommandKeys, commandTarget } from './map-branches';
@@ -8,6 +8,8 @@ import type { TopicOutlineRow } from './map-outline';
 import { isMindMapDirection, MAX_MIND_MAP_TOPICS } from './model';
 import type { MindMap } from './model';
 import { IconButton } from './ui';
+import { actionAccessibleName, actionGlyph, actionStatusLabels, filterTopicActions } from './map-actions';
+import type { TopicAction } from './model';
 
 const branchButtons = [
   { command: 'up', label: 'Subir tópico', hint: 'Alt+↑', Icon: ArrowUp },
@@ -21,19 +23,34 @@ export function focusOutlineTopic(tree: HTMLDivElement | null, id: string) {
 }
 
 export function TopicOutline({
-  map, shown, topicId, tree, onSelect, onEdit, onMove, onToggle, onPaste, onClose,
+  map, shown, topicId, tree, onSelect, onNavigateAction, onEdit, onMove, onToggle, onPaste, onClose, onChangeAction,
 }: {
   map: MindMap; shown: MindMap; topicId: string;
   tree: RefObject<HTMLDivElement | null>;
   onSelect(id: string): void;
+  onNavigateAction(id: string): void;
   onEdit(command: TopicCommand): void;
   onMove(command: BranchCommand): void;
   onToggle(id: string): void;
   onPaste(): void;
   onClose(): void;
+  onChangeAction(id: string, action?: TopicAction): void;
 }) {
   const rows = useMemo(() => visibleOutline(shown), [shown]);
   const selected = rows.find(r => r.topic.id === topicId) ?? rows[0];
+  const [actionTitle, setActionTitle] = useState(selected.topic.action?.title ?? '');
+  const [actionOwner, setActionOwner] = useState(selected.topic.action?.owner ?? '');
+  const [actionDue, setActionDue] = useState(selected.topic.action?.dueDate ?? '');
+  const [actionStatus, setActionStatus] = useState<TopicAction['status']>(selected.topic.action?.status ?? 'todo');
+  const [filterStatus, setFilterStatus] = useState<TopicAction['status'] | 'all'>('all');
+  const [filterOwner, setFilterOwner] = useState('');
+  useEffect(() => {
+    setActionTitle(selected.topic.action?.title ?? '');
+    setActionOwner(selected.topic.action?.owner ?? '');
+    setActionDue(selected.topic.action?.dueDate ?? '');
+    setActionStatus(selected.topic.action?.status ?? 'todo');
+  }, [selected.topic.id, selected.topic.action]);
+  const actions = useMemo(() => filterTopicActions(map, { status: filterStatus, owner: filterOwner }), [map, filterStatus, filterOwner]);
   const atLimit = map.topics.length >= MAX_MIND_MAP_TOPICS;
   const writable = !map.locked;
 
@@ -112,6 +129,7 @@ export function TopicOutline({
           return <div key={topic.id} role="treeitem" data-topic={topic.id} tabIndex={active ? 0 : -1}
             aria-labelledby={labelId} aria-selected={active} aria-level={level}
             aria-posinset={position} aria-setsize={siblings} aria-expanded={firstChild ? !topic.collapsed : undefined}
+            aria-description={topic.action ? actionAccessibleName(topic.action) : undefined}
             style={{ paddingInlineStart: `min(${10 + (level - 1) * 18}px, 37%)` }}
             onFocus={() => onSelect(topic.id)} onClick={e => e.currentTarget.focus()}
             onDoubleClick={e => { if (writable && !(e.target as Element).closest('button')) onEdit('rename'); }}
@@ -122,9 +140,51 @@ export function TopicOutline({
               {topic.collapsed ? <ChevronRight /> : <ChevronDown />}
             </IconButton> : <span className="outline-bullet" aria-hidden="true" />}
             <span className="outline-label" id={labelId}>{topic.label}</span>
+            {topic.action && <span className={`topic-action-glyph status-${topic.action.status}`} aria-hidden="true">{actionGlyph(topic.action.status)}</span>}
           </div>;
         })}
       </div>
+      <section className="topic-actions" aria-labelledby="topic-actions-heading">
+        <h3 id="topic-actions-heading">Ação do tópico selecionado</h3>
+        <form onSubmit={event => {
+          event.preventDefault();
+          onChangeAction(selected.topic.id, { title: actionTitle.trim(), owner: actionOwner.trim() || undefined,
+            dueDate: actionDue || undefined, status: actionStatus });
+        }}>
+          <label>Título da ação<input aria-label="Título da ação" required maxLength={200} value={actionTitle}
+            onChange={event => setActionTitle(event.target.value)} /></label>
+          <label>Responsável<input aria-label="Responsável da ação" maxLength={100} value={actionOwner}
+            onChange={event => setActionOwner(event.target.value)} /></label>
+          <label>Prazo<input aria-label="Prazo da ação" type="date" value={actionDue}
+            onChange={event => setActionDue(event.target.value)} /></label>
+          <label>Estado<select aria-label="Estado da ação" value={actionStatus}
+            onChange={event => setActionStatus(event.target.value as TopicAction['status'])}>
+            <option value="todo">A fazer</option><option value="doing">Em andamento</option><option value="done">Concluída</option>
+          </select></label>
+          <div className="topic-action-buttons">
+            <button type="submit" className="btn primary" disabled={!writable || !actionTitle.trim()}>Salvar ação</button>
+            {selected.topic.action && <button type="button" className="btn outline" disabled={!writable}
+              onClick={() => onChangeAction(selected.topic.id)}>Remover ação</button>}
+          </div>
+        </form>
+        <h3>Ações do mapa</h3>
+        <div className="topic-action-filters">
+          <label>Filtrar por estado<select aria-label="Filtrar ações por estado" value={filterStatus}
+            onChange={event => setFilterStatus(event.target.value as TopicAction['status'] | 'all')}>
+            <option value="all">Todos os estados</option><option value="todo">A fazer</option>
+            <option value="doing">Em andamento</option><option value="done">Concluída</option>
+          </select></label>
+          <label>Filtrar por responsável<input aria-label="Filtrar ações por responsável" value={filterOwner}
+            onChange={event => setFilterOwner(event.target.value)} /></label>
+        </div>
+        <div className="topic-action-list" aria-live="polite">
+          {actions.length ? actions.map(row => <button type="button" key={row.topicId}
+            aria-label={`Ir para ${row.action.title}, ${row.path}`} onClick={() => onNavigateAction(row.topicId)}>
+            <strong>{row.action.title}</strong><span>{row.path}</span>
+            <small>{actionStatusLabels[row.action.status]}{row.action.owner ? ` · ${row.action.owner}` : ''}{row.action.dueDate ? ` · ${row.action.dueDate}` : ''}</small>
+          </button>) : <p>Nenhuma ação corresponde aos filtros.</p>}
+        </div>
+      </section>
     </div>
   </section>;
 }
