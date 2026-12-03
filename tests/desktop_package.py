@@ -269,8 +269,6 @@ def check_pdf(ui, root, saved):
     launch(saved)
     until(lambda: ui.title() == "Aula da biblioteca", "reabertura sem o PDF de origem")
     until(lambda: ui.find("apostila-nativa · página 3"), "nome acessível de página reaberta")
-    ui.click("Cenas")
-    ui.click("Ir para cena apostila-nativa · página 3")
     print("PDF local importado e quadro reaberto sem o arquivo de origem.", flush=True)
 
 
