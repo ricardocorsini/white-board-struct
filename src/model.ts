@@ -45,7 +45,9 @@ export type Figure = Protection & Bounds & {
   label: string;
   color: string;
 };
-export type Picture = Protection & Bounds & { id: string; kind: 'image'; asset: string; alt: string; crop?: Bounds; turn?: 0|1|2|3 };
+export type Picture = Protection & Bounds & {
+  id: string; kind: 'image'; asset: string; alt: string; crop?: Bounds; turn?: 0|1|2|3; backdrop?: true;
+};
 export type Equation = Protection & Bounds & { id: string; kind: 'equation'; source: string; color: string; size: number };
 // A connector follows its shapes and is protected when both of them are locked.
 export type Edge = {

@@ -9,9 +9,15 @@ export const stackingLabels = {
 } as const;
 export type StackAction = keyof typeof stackingLabels;
 
-// Connector paint and hit targets share a background layer, even in older files.
+// Locked document backdrops sit below the connector layer. Ordinary images keep their existing stacking.
 export function paintOrder(items: readonly Item[]): Item[] {
-  return [...items.filter(i => i.kind === 'edge'), ...items.filter(i => i.kind !== 'edge')];
+  const bottom: Item[] = [], edges: Item[] = [], top: Item[] = [];
+  for (const item of items) {
+    if (item.kind === 'image' && item.backdrop && item.locked) bottom.push(item);
+    else if (item.kind === 'edge') edges.push(item);
+    else top.push(item);
+  }
+  return bottom.concat(edges, top);
 }
 
 export function reorderStack(board: Board, ids: Iterable<string>, action: StackAction):

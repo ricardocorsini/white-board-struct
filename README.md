@@ -209,6 +209,14 @@ Escolha **Nota adesiva** (**N**), selecione uma cor de papel e clique no quadro 
 
 Quando a caneta ou o marca-texto começa sobre uma nota desbloqueada, o traço fica preso ao papel, mesmo se sair da borda. Mover, copiar ou duplicar a nota leva suas marcas junto. Um traço começado no fundo, ou sobre uma nota bloqueada, pertence ao quadro e não acompanha o papel. Para apagar só uma marca, passe a borracha sobre ela. Excluir a nota e desfazer recupera o papel, o texto e as marcas em um único passo.
 
+### Anotar uma apostila ou slides em PDF
+
+No editor, clique em **Importar páginas de PDF** e escolha um arquivo local. Confira as miniaturas e marque as páginas, ou escreva `1, 3–5` no campo de intervalo e clique em **Aplicar seleção**. A ordem escolhida vira a ordem das cenas. Você pode informar uma descrição acessível para cada página antes de importar.
+
+As páginas entram como imagens bloqueadas abaixo das anotações. Use **Caneta** e **Marca-texto** normalmente e abra o roteiro em **Cenas**. O PDF original não é modificado nem necessário para reabrir o `.wbs`. A importação transforma as páginas em imagens, sem levar links ou texto selecionável para o quadro. Um único **Desfazer** remove a importação inteira.
+
+Se os PNGs ultrapassarem o orçamento indicado ou o espaço livre do quadro, escolha a resolução **Compacta** ou reduza a seleção. Cancelar ou falhar na conversão não acrescenta páginas nem mídias. PDFs que exigem senha ou restringem a cópia precisam de uma cópia que permita a importação.
+
 ### Estojo de canetas e marca-textos
 
 Em **Estojo**, use **Novo** para guardar a configuração ativa. Você pode editar o nome, a cor e a espessura, mudar a opacidade do marca-texto ou escolher uma ou duas pontas de seta para a caneta. As setas acompanham a direção do traço. Reordene os favoritos para colocar os três mais usados no acesso rápido. O estojo fica salvo no perfil local e não precisa acompanhar o quadro para que os traços mantenham a aparência.

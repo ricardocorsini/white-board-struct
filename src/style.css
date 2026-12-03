@@ -1430,6 +1430,67 @@ dialog :is(.conflict-error, .annotation-exit-error) { margin-top: 10px; color: #
   font-size: 14px;
   padding: 0 11px;
 }
+.pdf-import-dialog {
+  width: min(760px, calc(100vw - 24px));
+  padding: clamp(12px, 3vw, 23px);
+}
+.pdf-import p { overflow-wrap: anywhere; }
+.pdf-import-controls {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.pdf-import-range, .pdf-import-actions, .pdf-import-settings, .pdf-import-navigation {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pdf-import-navigation { align-items: center; justify-content: space-between; }
+.pdf-import-actions { align-items: center; }
+.pdf-import-controls .btn { font-size: 13px; padding-inline: 9px; min-height: 34px; }
+.pdf-import-controls label:not(.pdf-import-page) { display: grid; gap: 4px; font-weight: 600; }
+.pdf-import-settings > label, .pdf-import-range > label { flex: 1 1 128px; }
+.pdf-import input:not([type='checkbox']), .pdf-import select {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  color: var(--ink);
+  border: 1px solid #b3b8ca;
+  border-radius: 7px;
+  padding: 4px 8px;
+  font: inherit;
+}
+.pdf-import-hint { font-size: 14px; }
+.pdf-import-pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.pdf-import-pages li { border: 1px solid #d8dce8; border-radius: 9px; padding: 7px; min-width: 0; }
+.pdf-import-page { display: grid; gap: 5px; margin-bottom: 6px; cursor: pointer; }
+.pdf-import-thumbnail {
+  display: grid;
+  place-items: center;
+  height: 94px;
+  text-align: center;
+  font-size: 13px;
+  background: #f1f3f9;
+  border-radius: 5px;
+  padding: 4px;
+}
+.pdf-import-thumbnail img { display: block; max-width: 100%; height: 86px; width: 100%; object-fit: contain; }
+.pdf-import-check { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+.pdf-import-description { font-size: 13px; }
+.pdf-import .pdf-import-error { margin-top: 8px; color: #9d2724; }
+.pdf-import-progress { margin-block: 12px; }
+.pdf-import-progress progress { width: 100%; }
 .shortcut-list > div {
   display: flex;
   align-items: center;

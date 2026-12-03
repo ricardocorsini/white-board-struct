@@ -5,6 +5,7 @@ import {
   CircleHelp,
   Eraser,
   Expand,
+  FileUp,
   GitFork,
   Grid2X2,
   Hand,
@@ -94,6 +95,9 @@ import { appearance } from './background';
 import { BackgroundDialog } from './BackgroundDialog';
 import { EquationDialog } from './EquationDialog';
 import { PictureDialog } from './PictureDialog';
+import { PdfImportDialog } from './PdfImportDialog';
+import { insertPdfPages } from './pdf-import';
+import type { PreparedPdfPage } from './pdf-import';
 import type { Picture } from './model';
 import type { Equation } from './model';
 
@@ -105,7 +109,7 @@ import { createHistory, hasUnsavedContent, markSaved, record, step } from './his
 import type { BoardHistory } from './history';
 import { DraftWriter } from './recovery';
 import type { DraftStatus } from './recovery';
-import { checkBoardCapacity, filename, pack } from './archive';
+import { checkBoardCapacity, filename, MAX_ITEMS, pack, remainingImageBytes } from './archive';
 import { FileProblem, writeCopy } from './file-conflicts';
 import { FileConflictDialog } from './FileConflictDialog';
 import { ExportDialog } from './ExportDialog';
@@ -270,6 +274,8 @@ export function Editor({
   const [drawWithFinger, setDrawWithFinger] = useState(readFingerDrawing);
   const [equationEdit,setEquationEdit] = useState<{ at: Point; equation?: Equation }>();
   const [pictureEdit,setPictureEdit]=useState<Picture>();
+  const [pdfImport, setPdfImport] = useState<{ file: File; availableBytes: number; availableItems: number }>();
+  const pdfInput = useRef<HTMLInputElement>(null);
 
   const [ruler, setRuler] = useState<Ruler | null>(null);
 
@@ -491,6 +497,31 @@ export function Editor({
   function closeScenes() {
     setScenesOpen(false);
     scenesButton.current?.focus({ preventScroll: true });
+  }
+  function openPdf(file: File) {
+    if (present || busy || sceneFrame || mode || outlineMap) return;
+    try {
+      flush();
+      const base = current();
+      setPdfImport({ file, availableBytes: remainingImageBytes(base), availableItems: MAX_ITEMS - base.items.length });
+    } catch (error) { notice(errorMessage(error)); }
+  }
+  function finishPdfImport(pages: PreparedPdfPage[], budget: number) {
+    if (!pdfImport) return;
+    const next = insertPdfPages(current(), pdfImport.file.name, pages, cam.current, budget);
+    change(next.board);
+    if (boardSearchOpen) closeBoardSearch(false);
+    setPlacingModel(undefined);
+    setMinimapOpen(false);
+    setScenesOpen(false);
+    setFlowReviewOpen(false);
+    setLasso(false);
+    selectItem(null);
+    setTool('pen');
+    setSelectedSceneId(next.scenes[0].id);
+    setPdfImport(undefined);
+    requestAnimationFrame(() => canvas.current?.frameScene(next.scenes[0].rect, sceneFrameMargin));
+    notice(pages.length === 1 ? 'Página importada como fundo de uma cena.' : `${pages.length} páginas importadas como fundos de cenas.`);
   }
   function closeMinimap() {
     setMinimapOpen(false);
@@ -1118,7 +1149,7 @@ export function Editor({
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || help || presetsOpen || exit || conflict || topicPrompt || outlinePaste || exportDoc || scenePrompt || sceneCoordinates || annotationExit || (e.target instanceof Element && e.target.closest('dialog,[data-minimap]'))) return;
+    if (e.defaultPrevented || help || presetsOpen || exit || conflict || topicPrompt || outlinePaste || exportDoc || pdfImport || scenePrompt || sceneCoordinates || annotationExit || (e.target instanceof Element && e.target.closest('dialog,[data-minimap]'))) return;
       const target = e.target instanceof Element ? e.target : null,
         editing = !!target?.closest('input,textarea,select,[contenteditable=true]'),
         cmd = e.ctrlKey || e.metaKey;
@@ -1365,7 +1396,7 @@ export function Editor({
   }
   return (
     <main className={'editor' + (present ? ' presenting' : '')}>
-      <DesktopOpen space={space} ready={!present && !busy && !exit && !conflict && !help && !scenePrompt && !sceneFrame && !flowEdit && !flowLayout} open={requestLeave} notice={notice} />
+      <DesktopOpen space={space} ready={!present && !busy && !exit && !conflict && !help && !scenePrompt && !sceneFrame && !flowEdit && !flowLayout && !pdfImport} open={requestLeave} notice={notice} />
       {!present && (
         <header className="editor-header" inert={frameActive}>
           <div className="doc-identity">
@@ -1427,6 +1458,8 @@ export function Editor({
               </IconButton>
             </div>
             <OpenFileButton compact onFile={openFile} disabled={!!busy} />
+            <IconButton label="Importar páginas de PDF" disabled={!!busy || !!mode || !!outlineMap || !!sceneFrame}
+              onClick={() => pdfInput.current?.click()}><FileUp size={18} /></IconButton>
             <IconButton label="Revisar fluxo" disabled={!!busy||!!mode||!!outlineMap||!!sceneFrame} onClick={()=>{flush();if(boardSearchOpen)closeBoardSearch(false);setScenesOpen(false);setMinimapOpen(false);setTool('select');setFlowReviewOpen(true)}}><ListTree size={18}/></IconButton>
             <IconButton label="Organizar fluxo" disabled={!!busy} onClick={()=>{flush();setFlowLayout({board:current(),selected:[...selection]})}}><Network size={18}/></IconButton>
             <IconButton label="Salvar como modelo" disabled={!!busy} onClick={()=>{canvas.current?.finish();setModelSave(current())}}><BookmarkPlus size={18}/></IconButton>
@@ -2040,6 +2073,14 @@ export function Editor({
       />
       {annotationExit && <AnnotationExitDialog count={annotations.strokes.length} error={annotationExit.error}
         onReturn={returnToPresentation} onDiscard={finishPresentation} onKeep={keepAnnotations} />}
+      <input type="file" ref={pdfInput} hidden accept=".pdf,application/pdf" aria-label="Arquivo PDF para importação"
+        onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (file) openPdf(file);
+        }} />
+      {pdfImport && <PdfImportDialog {...pdfImport} onImport={finishPdfImport}
+        onClose={() => { setPdfImport(undefined); requestAnimationFrame(() => canvas.current?.focus()); }} />}
       {presetsOpen && <PresetManager presets={presets} onChange={updatePresets} onClose={() => setPresetsOpen(false)} brush={brush} tool={tool === 'marker' ? 'marker' : 'pen'} />}
       {pictureEdit&&board.assets[pictureEdit.asset]&&<PictureDialog picture={pictureEdit} asset={board.assets[pictureEdit.asset]}
         onClose={()=>{setPictureEdit(undefined);canvas.current?.focus();}}

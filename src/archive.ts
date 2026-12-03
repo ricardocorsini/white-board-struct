@@ -18,7 +18,7 @@ export const MAX_ARCHIVE = 128 * 1024 * 1024;
 export const MAX_IMAGE = 24 * 1024 * 1024;
 const MAX_MANIFEST = 24 * 1024 * 1024;
 const MAX_ASSETS = 96 * 1024 * 1024;
-const MAX_ITEMS = 100000;
+export const MAX_ITEMS = 100000;
 const FORMAT = 'WhiteboardStruct';
 export const HEADER_SIZE = 65536;
 export const imageTypes: Record<string, string> = {
@@ -107,7 +107,8 @@ function isItem(v: unknown): v is Item {
       string(v.label, 2000)
     );
   return v.kind === 'image' && id(v.asset) && string(v.alt, 1024) &&
-    (v.crop===undefined || validCrop(v.crop)) && (v.turn===undefined || quarterTurn(v.turn));
+    (v.crop===undefined || validCrop(v.crop)) && (v.turn===undefined || quarterTurn(v.turn)) &&
+    (v.backdrop === undefined || v.backdrop === true);
 }
 function validObjectIds(items: Item[]): boolean {
   const ids = new Set<string>();
@@ -195,6 +196,12 @@ export function checkImageCapacity(board: Board, additionalBytes = 0) {
   }
   if (total > MAX_ASSETS) throw new Error('As imagens deste quadro excedem 96 MiB no total.');
   return ids;
+}
+export function remainingImageBytes(board: Board): number {
+  const ids = checkImageCapacity(board);
+  let remaining = MAX_ASSETS;
+  for (const key of ids) remaining -= board.assets[key].bytes.length;
+  return remaining;
 }
 function writeManifest(board: Board, camera: Camera, assets: Record<string, string>) {
   const { id, title, created, grid, items, scenes, background, snap } = board;

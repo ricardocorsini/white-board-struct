@@ -26,6 +26,7 @@ from flow_layout_smoke import check_flow_layout
 from svg_smoke import check_svg
 from templates_smoke import check_templates
 from picture_smoke import check_pictures
+from pdf_import_smoke import check_pdf_errors, check_pdf_import
 
 from ruler_smoke import check_ruler
 
@@ -510,6 +511,8 @@ def main():
             check_multiselect_clipboard(browser, url, Path(tmp))
             check_area_selection(browser, url)
             check_equations(browser, url, Path(tmp))
+            check_pdf_import(browser, url, Path(tmp))
+            check_pdf_errors(browser, url)
             check_connections(browser, url, Path(tmp))
             check_edge_styles(browser, url, Path(tmp))
             check_quick_steps(browser, url, Path(tmp))

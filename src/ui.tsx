@@ -74,11 +74,13 @@ export function OpenFileButton({
 export function Modal({
   title,
   descriptionId,
+  className,
   onClose,
   children,
 }: {
   title: string;
   descriptionId?: string;
+  className?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -91,6 +93,7 @@ export function Modal({
   return (
     <dialog
       ref={dialog}
+      className={className}
       aria-label={title}
       aria-describedby={descriptionId}
       aria-modal="true"

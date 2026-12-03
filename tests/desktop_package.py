@@ -9,6 +9,8 @@ import tempfile
 import time
 from zipfile import ZipFile
 
+from pdf_fixture import class_pdf
+
 FIXTURE = Path(__file__).parent / "fixtures" / "whiteboardstruct-0.1.0.wbs"
 MIME = "application/vnd.openstruct.whiteboard"
 APP_ID = "br.com.openstruct.whiteboardstruct"
@@ -79,6 +81,54 @@ class LinuxWindow:
         text = self.find("Título do quadro")
         return text.queryText().getText(0, -1) if text is not None else None
 
+    def choose_file(self, path):
+        import ctypes as c
+        import pyatspi
+
+        self.click("Importar páginas de PDF")
+        def picker():
+            for item in self.elements():
+                role, name = item.getRoleName(), (item.name or "").lower()
+                if role == "file chooser" or role == "dialog" and name.startswith(("open", "abrir", "select file")):
+                    return item
+            return None
+
+        until(picker, "seletor nativo de PDF")
+        # The Linux package test runs inside xvfb with the X11 GTK backend.
+        x11, xtst = c.CDLL("libX11.so.6"), c.CDLL("libXtst.so.6")
+        x11.XOpenDisplay.argtypes = [c.c_char_p]
+        x11.XOpenDisplay.restype = c.c_void_p
+        x11.XStringToKeysym.argtypes = [c.c_char_p]
+        x11.XStringToKeysym.restype = c.c_ulong
+        x11.XKeysymToKeycode.argtypes = [c.c_void_p, c.c_ulong]
+        x11.XKeysymToKeycode.restype = c.c_ubyte
+        xtst.XTestFakeKeyEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
+        x11.XFlush.argtypes = x11.XCloseDisplay.argtypes = [c.c_void_p]
+        display = x11.XOpenDisplay(None)
+        assert display, "display X11 indisponível"
+        def keys(*names):
+            codes = [x11.XKeysymToKeycode(display, x11.XStringToKeysym(name.encode())) for name in names]
+            assert all(codes), names
+            for code in codes:
+                xtst.XTestFakeKeyEvent(display, code, 1, 0)
+            for code in reversed(codes):
+                xtst.XTestFakeKeyEvent(display, code, 0, 0)
+            x11.XFlush(display)
+
+        def location():
+            for item in self.elements():
+                if item.getRoleName() == "text" and item.getState().contains(pyatspi.STATE_FOCUSED):
+                    return item.queryEditableText()
+            return None
+
+        try:
+            keys("Control_L", "l")
+            entry = until(location, "campo de caminho no seletor de PDF")
+            assert entry.setTextContents(str(path)), path
+            keys("Return")
+        finally:
+            x11.XCloseDisplay(display)
+
 
 class WindowsWindow:
     def __init__(self):
@@ -99,6 +149,13 @@ class WindowsWindow:
     def title(self):
         item = self.find("Título do quadro")
         return item.get_value() if item is not None else None
+
+    def choose_file(self, path):
+        self.click("Importar páginas de PDF")
+        picker = self.desktop.window(title_re=r"(?i)^(open|abrir)(?: files?| arquivo)?$", class_name="#32770")
+        entry = picker.child_window(auto_id="1148", control_type="Edit")
+        until(lambda: entry.wrapper_object(), "campo de nome no seletor de PDF").set_edit_text(str(path))
+        picker.child_window(auto_id="1", control_type="Button").invoke()
 
 
 def make_lesson(path, title, version=1):
@@ -143,6 +200,43 @@ def integrate(package, root, sample):
     return root / "config"
 
 
+def check_pdf(ui, root, saved):
+    restricted, source = root / "restrito.pdf", root / "apostila-nativa.pdf"
+    restricted.write_bytes(class_pdf(password="senha"))
+    original = class_pdf(total=3)
+    source.write_bytes(original)
+    ui.choose_file(restricted)
+    until(lambda: ui.find("PDF é protegido por senha", contains=True), "diagnóstico de senha do PDF local")
+    ui.click("Cancelar")
+    ui.choose_file(source)
+    ui.click("Selecionar tudo")
+    until(lambda: ui.find("3 páginas selecionadas", contains=True), "seleção atualizada no diálogo de PDF")
+    ui.click("Importar páginas")
+    until(lambda: ui.find("3 páginas importadas", contains=True), "importação offline no WebView instalado")
+    ui.click("Salvar")
+
+    def document():
+        with ZipFile(saved) as archive:
+            board = json.loads(archive.read("board.json"))["board"]
+            pages = [item for item in board["items"] if item.get("backdrop")]
+            if not pages:
+                return None
+            assert len(pages) == 3 and all(item.get("locked") for item in pages)
+            assert pages[0]["h"] > pages[0]["w"] and pages[2]["w"] > pages[2]["h"]
+            assert all(archive.read(f'assets/{item["asset"]}.png').startswith(b'\x89PNG') for item in pages)
+            assert [scene["title"] for scene in board["scenes"][-3:]] == [f"apostila-nativa · página {n}" for n in (1, 2, 3)]
+            return board
+
+    until(document, "páginas incorporadas ao arquivo da biblioteca")
+    assert source.read_bytes() == original
+    source.unlink()
+    ui.click("Voltar para Meus quadros")
+    until(lambda: ui.find("Novo quadro"), "biblioteca após a importação")
+    launch(saved)
+    until(lambda: ui.title() == "Aula da biblioteca", "reabertura sem o PDF de origem")
+    until(lambda: ui.find("apostila-nativa · página 3", contains=True), "nome acessível de página reaberta")
+
+
 def check(package, root):
     library = root / "Biblioteca"
     library.mkdir()
@@ -184,6 +278,7 @@ def check(package, root):
         launch(member)
         ui.click("Descartar")
         until(lambda: ui.title() == "Aula da biblioteca", "retorno à aula original")
+        check_pdf(ui, root, member)
         ui.click("Voltar para Meus quadros")
         until(lambda: ui.find("Novo quadro"), "biblioteca acessível")
         assert len(list(library.glob("*.wbs"))) == 2
