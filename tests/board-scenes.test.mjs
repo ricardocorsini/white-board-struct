@@ -3,7 +3,7 @@ import test from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { pack, unpack } from '../src/archive.ts';
 import {
-  addBoardScene, captureView, dragSceneFrame, frameScene, moveBoardScene, removeBoardScene,
+  addBoardScene, captureView, dragSceneFrame, frameScene, moveBoardScene, removeBoardScene, snapSceneRect,
   renameBoardScene, sceneRectBetween, updateBoardSceneRect,
 } from '../src/board-scenes.ts';
 import { createHistory, hasUnsavedContent, record, step } from '../src/history.ts';
@@ -45,6 +45,21 @@ test('a moldura normaliza o arraste invertido e mantém o canto oposto ao redime
   assert.deepEqual(dragSceneFrame({ ...frame, w: 2 }, 'se', { x: 0, y: 0 }, 6), { ...frame, w: 2 });
   assert.equal(dragSceneFrame(frame, 'move', { x: Infinity, y: 0 }, 6), undefined);
   assert.deepEqual(frameScene(frame, { w: 500, h: 300 }, 60), { x: -60, y: -45, zoom: 6 });
+});
+
+test('molduras de cena se alinham a objetos e à grade com guias visuais', () => {
+  const board = { ...lesson(), items: [{ id: 'shape', kind: 'shape', shape: 'process', label: 'Etapa',
+    x: 0, y: 0, w: 100, h: 60, color: '#394ad0' }] };
+  const snapped = snapSceneRect(board, { x: 104, y: 65, w: 200, h: 100 }, 1, 0);
+  assert.deepEqual(snapped.rect, { x: 100, y: 60, w: 200, h: 100 });
+  assert.deepEqual(snapped.guides, [
+    { axis: 'x', position: 100, source: 'object' },
+    { axis: 'y', position: 60, source: 'object' },
+  ]);
+  const grid = snapSceneRect({ ...board, items: [] }, { x: 6, y: 121, w: 100, h: 80 }, 1, 24);
+  assert.equal(grid.rect.x, 0);
+  assert.equal(grid.guides[0].source, 'grid');
+  assert.equal(snapSceneRect(board, rect, 0).guides.length, 0);
 });
 
 test('ajustar a moldura é uma edição portátil que preserva a ordem, os IDs e o conteúdo', () => {

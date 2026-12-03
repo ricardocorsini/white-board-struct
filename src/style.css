@@ -1028,6 +1028,8 @@ dialog[aria-label="Estojo de ferramentas"] { width: min(720px, calc(100vw - 28px
 .minimap-surface[data-dragging] { cursor: grabbing; }
 .minimap-surface:focus-visible { outline: 2px solid #394ad0; outline-offset: -2px; }
 .minimap-surface > :is(canvas, svg) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.minimap-surface svg [data-minimap-scene] { pointer-events: auto; cursor: pointer; }
+.minimap-surface svg [data-minimap-scene]:focus-visible rect { stroke: #172bba; stroke-width: 3; }
 .minimap-surface [data-minimap-viewport] { fill: #394ad033; stroke: #3546bd; stroke-width: 1.5; }
 .minimap-empty { position: absolute; left: 10px; top: 8px; font-size: 12px; color: #536178; pointer-events: none; }
 .view-dock .scene-toggle {

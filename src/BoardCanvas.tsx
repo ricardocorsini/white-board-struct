@@ -2,7 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import type { CSSProperties, Dispatch, Ref, SetStateAction, PointerEvent as ReactPointerEvent } from 'react';
 import { Lock } from 'lucide-react';
 import { minMapFitZoom, bounds, contentBounds, defaultMarkerOpacity, edges, fit, removeItems, selectLasso, selectRectangle, uid, world, zoomAt } from './model';
-import { captureView, dragSceneFrame, framePresentationScene, frameScene, sceneRectBetween } from './board-scenes';
+import { captureView, dragSceneFrame, framePresentationScene, frameScene, sceneRectBetween, snapSceneRect } from './board-scenes';
 import type { SceneFrameGrip } from './board-scenes';
 import type { Board, Bounds, Camera, Caption, Figure, Ink, InkTip, Item, MindMap, Note, Picture, Point, ShapeKind, Tool } from './model';
 import { moveItems, protectedIds } from './groups';
@@ -982,7 +982,10 @@ export function BoardCanvas(p: Props) {
       return;
     }
     if (g.type === 'scene-frame') {
-      setFrameDraft(frameAt(g, toWorld(pos), camera.current.zoom));
+      const rect = frameAt(g, toWorld(pos), camera.current.zoom);
+      const snapped = rect && p.snap && !e.altKey ? snapSceneRect(p.current(), rect, camera.current.zoom) : { rect, guides: [] };
+      setFrameDraft(snapped.rect);
+      setGuides(snapped.guides);
       return;
     }
     if (g.type === 'ink' || g.type === 'annotation-ink') {
@@ -1059,9 +1062,10 @@ export function BoardCanvas(p: Props) {
       g.at = at;
     }
     if (g.type === 'scene-frame') {
-      const rect = !cancelled && frameAt(g, toWorld({ x: e.clientX, y: e.clientY }), camera.current.zoom);
+      const raw = !cancelled && frameAt(g, toWorld({ x: e.clientX, y: e.clientY }), camera.current.zoom);
+      const snapped = raw && p.snap && !e.altKey ? snapSceneRect(p.current(), raw, camera.current.zoom) : { rect: raw, guides: [] };
       resetGesture();
-      if (rect) p.sceneFrame?.onRect(rect);
+      if (snapped.rect) p.sceneFrame?.onRect(snapped.rect);
       return;
     }
     if (g.type === 'branch' && !cancelled && Math.hypot(e.clientX - g.start.x, e.clientY - g.start.y) > 4) {

@@ -1,5 +1,5 @@
 import { bounds, edges } from './model.ts';
-import type { Bounds, Camera, Item, Point } from './model.ts';
+import type { BoardScene, Bounds, Camera, Item, Point } from './model.ts';
 import { linePoints } from './edge-path.ts';
 
 export type ViewSize = Pick<Bounds, 'w' | 'h'>;
@@ -10,9 +10,10 @@ type Overview = {
   box?: Bounds;
   blocks: { kind: Exclude<Item['kind'], 'edge'>; box: Bounds }[];
   connectors: [Point, Point][];
+  scenes?: { id: string; title: string; box: Bounds }[];
 };
 
-export function minimapContent(items: Item[]): Overview {
+export function minimapContent(items: Item[], scenes: BoardScene[] = []): Overview {
   const connectors = edges({ items });
   const blocks: Overview['blocks'] = [];
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -25,7 +26,12 @@ export function minimapContent(items: Item[]): Overview {
     bottom = Math.max(bottom, box.y + box.h);
     if (item.kind !== 'edge') blocks.push({ kind: item.kind, box });
   }
-  return { blocks, connectors: [...connectors.values()].flatMap(line => {
+  const sceneFrames = scenes.map(({ id, title, rect }) => ({ id, title, box: rect }));
+  for (const { box } of sceneFrames) {
+    left = Math.min(left, box.x); top = Math.min(top, box.y);
+    right = Math.max(right, box.x + box.w); bottom = Math.max(bottom, box.y + box.h);
+  }
+  return { blocks, ...(sceneFrames.length ? { scenes: sceneFrames } : {}), connectors: [...connectors.values()].flatMap(line => {
     const p=linePoints(line);return p.slice(1).map((point,i):[Point,Point]=>[p[i],point]);
   }),
     box: Number.isFinite(left) ? { x: left, y: top, w: right - left, h: bottom - top } : undefined };

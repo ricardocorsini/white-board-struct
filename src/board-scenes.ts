@@ -1,5 +1,7 @@
 import { minMapFitZoom, uid, world } from './model.ts';
 import type { Board, Bounds, Camera, Point } from './model.ts';
+import { arrangementUnits, type Guide } from './arrange.ts';
+import { appearance } from './background.ts';
 
 export const MAX_SCENE_TITLE = 180;
 type View = Pick<Bounds, 'w' | 'h'>;
@@ -29,6 +31,28 @@ export function dragSceneFrame({ x, y, w, h }: Bounds, grip: SceneFrameGrip, del
   const height = Math.max(minH, h + (north ? -delta.y : delta.y));
   const rect = { x: west ? x + (w - width) : x, y: north ? y + (h - height) : y, w: width, h: height };
   return isSceneRect(rect) ? rect : undefined;
+}
+
+export function snapSceneRect(board: Board, rect: Bounds, zoom: number, step = appearance(board).step) {
+  const guides: Guide[] = [];
+  if (!(zoom > 0) || !Number.isFinite(zoom)) return { rect, guides };
+  const units = arrangementUnits(board, board.items.map(item => item.id));
+  const next = { ...rect };
+  for (const axis of ['x', 'y'] as const) {
+    const size = axis === 'x' ? 'w' : 'h';
+    const anchors = [rect[axis], rect[axis] + rect[size] / 2, rect[axis] + rect[size]];
+    let best: { distance: number; correction: number; guide: Guide } | undefined;
+    const consider = (anchor: number, target: number, source: Guide['source']) => {
+      const correction = target - anchor, distance = Math.abs(correction);
+      if (distance <= 6 / zoom && (!best || distance < best.distance))
+        best = { distance, correction, guide: { axis, position: target, source } };
+    };
+    for (const unit of units) for (const target of [unit.box[axis], unit.box[axis] + unit.box[size] / 2, unit.box[axis] + unit.box[size]])
+      for (const anchor of anchors) consider(anchor, target, 'object');
+    if (step > 0 && Number.isFinite(step)) consider(anchors[0], Math.round(anchors[0] / step) * step, 'grid');
+    if (best) { next[axis] += best.correction; guides.push(best.guide); }
+  }
+  return { rect: next, guides };
 }
 
 function validView({ w, h }: View) {

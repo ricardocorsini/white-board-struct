@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Expand, X } from 'lucide-react';
-import type { Camera, Item, Point } from './model';
+import type { BoardScene, Camera, Item, Point } from './model';
 import { fromMinimap, minimapContent, minimapProjection, minimapRect, minimapSize, minimapViewport, toMinimap } from './minimap';
 import type { MinimapProjection, ViewSize } from './minimap';
 import { IconButton } from './ui';
@@ -12,15 +12,17 @@ const colors: Record<Exclude<Item['kind'], 'edge'>, string> = {
   equation: '#7b4a9e',
 };
 
-export function BoardMinimap({ items, camera, view, onNavigate, onFit, onClose }: {
+export function BoardMinimap({ items, scenes = [], camera, view, onNavigate, onScene, onFit, onClose }: {
   items: Item[];
+  scenes?: BoardScene[];
   camera: Camera;
   view: ViewSize;
   onNavigate(at: Point): void;
+  onScene(id: string): void;
   onFit(): void;
   onClose(): void;
 }) {
-  const overview = useMemo(() => minimapContent(items), [items]);
+  const overview = useMemo(() => minimapContent(items, scenes), [items, scenes]);
   const viewport = minimapViewport(camera, view);
   const surface = useRef<HTMLDivElement>(null);
   const raster = useRef<HTMLCanvasElement>(null);
@@ -120,8 +122,23 @@ export function BoardMinimap({ items, camera, view, onNavigate, onFit, onClose }
           onNavigate({ x: camera.x + step * viewport.w * dx, y: camera.y + step * viewport.h * dy });
         }}>
         <canvas ref={raster} width={minimapSize.w * 2} height={minimapSize.h * 2} aria-hidden="true" />
-        <svg viewBox={`0 0 ${minimapSize.w} ${minimapSize.h}`} aria-hidden="true">
-          <rect data-minimap-viewport="" x={handleX} y={handleY} width={handleW} height={handleH} rx="2" />
+        <svg viewBox={`0 0 ${minimapSize.w} ${minimapSize.h}`} aria-label="Cenas salvas no minimapa">
+          {(overview.scenes ?? []).map((scene, index) => {
+            const frame = minimapRect({ center: { x: cx, y: cy }, scale }, scene.box);
+            return <g key={scene.id} role="button" tabIndex={0} data-minimap-scene={scene.id}
+              aria-label={`Enquadrar cena ${scene.title}`} onPointerDown={e => e.stopPropagation()}
+              onClick={e => { e.stopPropagation(); onScene(scene.id); }}
+              onKeyDown={e => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault(); e.stopPropagation(); onScene(scene.id);
+              }}>
+              <rect x={frame.x} y={frame.y} width={Math.max(frame.w, 8)} height={Math.max(frame.h, 8)}
+                rx="2" fill="#815bc022" stroke="#815bc0" strokeWidth="1.5" />
+              {frame.w > 42 && frame.h > 12 && <text x={frame.x + 3} y={frame.y + 11} fontSize="9" fill="#4b3372"
+                pointerEvents="none">{index + 1}. {scene.title}</text>}
+            </g>;
+          })}
+          <rect data-minimap-viewport="" x={handleX} y={handleY} width={handleW} height={handleH} rx="2" aria-hidden="true" />
         </svg>
         {!overview.box && <span className="minimap-empty">Quadro vazio</span>}
       </div>

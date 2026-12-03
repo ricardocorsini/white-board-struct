@@ -66,3 +66,13 @@ test('quadro vazio, ponto único e duas proporções sempre produzem um retângu
   assert.ok(tall.w < square.w && tall.h > square.h);
   assert.ok(minimapViewport({ ...camera, zoom: 4 }, { w: 400, h: 400 }).w < square.w);
 });
+
+test('cenas aparecem como alvos navegáveis e ampliam o enquadramento do minimapa', () => {
+  const scene = { id: 'review', title: 'Revisão', rect: { x: -900, y: 1400, w: 500, h: 360 } };
+  const overview = minimapContent([figure('item', 0, 0)], [scene]);
+  assert.deepEqual(overview.scenes, [{ id: 'review', title: 'Revisão', box: scene.rect }]);
+  assert.deepEqual(overview.box, { x: -900, y: 0, w: 1020, h: 1760 });
+  const projection = minimapProjection(minimapViewport({ x: 2000, y: -2000, zoom: 1 }, { w: 800, h: 600 }), overview.box);
+  const frame = minimapRect(projection, overview.scenes[0].box);
+  assert.ok(frame.x > 0 && frame.y > 0 && frame.w > 0 && frame.h > 0);
+});

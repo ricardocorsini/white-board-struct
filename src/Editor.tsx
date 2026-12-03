@@ -1963,12 +1963,13 @@ export function Editor({
           </div>
         </>}
         {!presentingScene && <div className="view-dock">
-          {minimapAvailable && minimapOpen && <BoardMinimap items={board.items} camera={camera} view={viewSize}
+          {minimapAvailable && minimapOpen && <BoardMinimap items={board.items} scenes={board.scenes ?? []} camera={camera} view={viewSize}
             onNavigate={at => {
               const previous = cam.current;
               if (Number.isFinite(at.x) && Number.isFinite(at.y) && (at.x !== previous.x || at.y !== previous.y))
                 onCanvasCamera({ ...previous, ...at });
             }}
+            onScene={id => { const scene = board.scenes?.find(item => item.id === id); if (scene) locateScene(scene); }}
             onFit={() => canvas.current?.fit()} onClose={closeMinimap} />}
           {present && <LaserButton active={laser} onToggle={toggleLaser} />}
           {!present && !sceneFrame && (
