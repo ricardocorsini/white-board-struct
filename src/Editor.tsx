@@ -46,7 +46,7 @@ import { DesktopOpen } from './DesktopOpen';
 import {shapeGeometry} from './shapes';
 import { branchCommandKeys, commandTarget, descendants, moveBranch } from './map-branches';
 import type { BranchCommand, Placement, TopicCommand } from './map-branches';
-import { findMapTopics, mapLevels, projectMap, setMapDepth, visibleAncestor } from './map-visibility';
+import { findMapTopics, mapLevels, projectMap, setMapDepth, topicPath, visibleAncestor } from './map-visibility';
 import { BranchPlacementDialog } from './BranchPlacementDialog';
 import { placementNames } from './map-placement';
 import type { PlacementAction } from './map-placement';
@@ -113,6 +113,8 @@ import { checkBoardCapacity, filename, MAX_ITEMS, pack, remainingImageBytes } fr
 import { FileProblem, writeCopy } from './file-conflicts';
 import { FileConflictDialog } from './FileConflictDialog';
 import { ExportDialog } from './ExportDialog';
+import type { MapRelation } from './model';
+import { createMapRelation, removeRelationsForTopics, reverseMapRelation } from './map-relations';
 import type { FileConflict } from './FileConflictDialog';
 import { exportPackage, importPackage, openWorkspace } from './storage';
 import type { OpenBoard, Workspace } from './storage';
@@ -193,6 +195,92 @@ function TopicDialog({ prompt, onClose, onConfirm }: {
       </form>
     </Modal>
   );
+}
+
+type RelationEndpoint = { mapId: string; topicId: string };
+function MapRelationsDialog({ maps, relations, initial, onClose, onChange }: {
+  maps: MindMap[]; relations: MapRelation[]; initial: RelationEndpoint;
+  onClose: () => void; onChange: (relations: MapRelation[]) => void;
+}) {
+  const encode = (endpoint: RelationEndpoint) => JSON.stringify(endpoint);
+  const endpoints = maps.flatMap(map => map.topics.map(topic => ({ mapId: map.id, topicId: topic.id,
+    label: `${map.topics.find(value => value.id === map.rootId)?.label ?? 'Mapa'} — ${topic.label}` })));
+  const [from, setFrom] = useState(encode(initial));
+  const [to, setTo] = useState(encode(endpoints.find(value => value.mapId !== initial.mapId || value.topicId !== initial.topicId) ?? initial));
+  const [label, setLabel] = useState('');
+  const [editing, setEditing] = useState<string>();
+  const [route, setRoute] = useState<MapRelation['route']>('curve');
+  const [startTip, setStartTip] = useState<MapRelation['startTip']>('none');
+  const [endTip, setEndTip] = useState<MapRelation['endTip']>('arrow');
+  const [fromPort, setFromPort] = useState<MapRelation['fromPort']>('auto');
+  const [toPort, setToPort] = useState<MapRelation['toPort']>('auto');
+  const endpoint = (value: string) => JSON.parse(value) as RelationEndpoint;
+  function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!label.trim() || from === to) return;
+    const a = endpoint(from), b = endpoint(to);
+    if (editing) {
+      onChange(relations.map(relation => relation.id === editing ? { ...relation, fromMapId: a.mapId,
+        fromTopicId: a.topicId, toMapId: b.mapId, toTopicId: b.topicId, label: label.trim(), route, startTip, endTip, fromPort, toPort } : relation));
+    } else onChange([...relations, { ...createMapRelation(a, b, label), route, startTip, endTip, fromPort, toPort }]);
+    setEditing(undefined); setLabel('');
+  }
+  function edit(relation: MapRelation) {
+    setEditing(relation.id); setFrom(encode({ mapId: relation.fromMapId, topicId: relation.fromTopicId }));
+    setTo(encode({ mapId: relation.toMapId, topicId: relation.toTopicId })); setLabel(relation.label);
+    setRoute(relation.route ?? 'straight'); setStartTip(relation.startTip ?? 'none'); setEndTip(relation.endTip ?? 'arrow');
+    setFromPort(relation.fromPort ?? 'auto'); setToPort(relation.toPort ?? 'auto');
+  }
+  return <Modal title="Relações entre tópicos" onClose={onClose}>
+    <form className="copy-form" onSubmit={save}>
+      <label htmlFor="relation-from">Origem</label>
+      <select id="relation-from" value={from} onChange={event => setFrom(event.target.value)}>
+        {endpoints.map(value => <option key={`${value.mapId}:${value.topicId}`} value={encode(value)}>{value.label}</option>)}
+      </select>
+      <label htmlFor="relation-to">Destino</label>
+      <select id="relation-to" value={to} onChange={event => setTo(event.target.value)}>
+        {endpoints.map(value => <option key={`${value.mapId}:${value.topicId}`} value={encode(value)}>{value.label}</option>)}
+      </select>
+      <label htmlFor="relation-label">Significado da relação</label>
+      <input id="relation-label" value={label} maxLength={2000} required onChange={event => setLabel(event.target.value)} />
+      <label htmlFor="relation-route">Traçado</label>
+      <select id="relation-route" value={route ?? 'straight'} onChange={event => setRoute(event.target.value as MapRelation['route'])}>
+        <option value="straight">Reto</option><option value="orthogonal">Ortogonal</option><option value="curve">Curvo</option>
+      </select>
+      <label htmlFor="relation-start-tip">Ponta inicial</label>
+      <select id="relation-start-tip" value={startTip ?? 'none'} onChange={event => setStartTip(event.target.value as MapRelation['startTip'])}>
+        <option value="none">Sem seta</option><option value="arrow">Seta</option>
+      </select>
+      <label htmlFor="relation-end-tip">Ponta final</label>
+      <select id="relation-end-tip" value={endTip ?? 'arrow'} onChange={event => setEndTip(event.target.value as MapRelation['endTip'])}>
+        <option value="none">Sem seta</option><option value="arrow">Seta</option>
+      </select>
+      <label htmlFor="relation-from-port">Porta inicial</label>
+      <select id="relation-from-port" value={fromPort ?? 'auto'} onChange={event => setFromPort(event.target.value as MapRelation['fromPort'])}>
+        <option value="auto">Automática</option><option value="north">Superior</option><option value="east">Direita</option><option value="south">Inferior</option><option value="west">Esquerda</option>
+      </select>
+      <label htmlFor="relation-to-port">Porta final</label>
+      <select id="relation-to-port" value={toPort ?? 'auto'} onChange={event => setToPort(event.target.value as MapRelation['toPort'])}>
+        <option value="auto">Automática</option><option value="north">Superior</option><option value="east">Direita</option><option value="south">Inferior</option><option value="west">Esquerda</option>
+      </select>
+      <footer className="modal-buttons">
+        <button className="btn secondary" type="button" onClick={() => { setEditing(undefined); setLabel(''); }}>Limpar</button>
+        <button className="btn primary" type="submit" disabled={!label.trim() || from === to}>{editing ? 'Salvar relação' : 'Criar relação'}</button>
+      </footer>
+    </form>
+    <ul aria-label="Relações existentes">
+      {relations.map(relation => {
+        const fromLabel = endpoints.find(value => value.mapId === relation.fromMapId && value.topicId === relation.fromTopicId)?.label ?? relation.fromTopicId;
+        const toLabel = endpoints.find(value => value.mapId === relation.toMapId && value.topicId === relation.toTopicId)?.label ?? relation.toTopicId;
+        return <li key={relation.id}>{fromLabel} → {toLabel}: {relation.label}
+          <button type="button" onClick={() => edit(relation)}>Editar</button>
+          <button type="button" aria-label={`Inverter ${relation.label}`} onClick={() => onChange(relations.map(value => value.id === relation.id ? reverseMapRelation(value) : value))}>Inverter</button>
+          <button type="button" aria-label={`Apagar ${relation.label}`} onClick={() => onChange(relations.filter(value => value.id !== relation.id))}>Apagar</button>
+        </li>;
+      })}
+    </ul>
+    <div className="modal-buttons"><button className="btn secondary" onClick={onClose}>Fechar</button></div>
+  </Modal>;
 }
 const editedTitle = (value: string, original: string) =>
   value === original ? original : value.trim() || 'Quadro sem título';
@@ -339,6 +427,7 @@ export function Editor({
   const scenesButton = useRef<HTMLButtonElement>(null);
   const outlineTree = useRef<HTMLDivElement>(null);
   const [topicPrompt, setTopicPrompt] = useState<TopicPrompt | null>(null);
+  const [relationsOpen, setRelationsOpen] = useState(false);
   const [exit, setExit] = useState<Destination | null>(null),
     [busy, setBusy] = useState<FileOperation>(null),
     lock = useRef<FileOperation>(null);
@@ -401,6 +490,10 @@ export function Editor({
     }
   }, [writer]);
   const change = useCallback((next: Board) => update(record(latest.current, next)), [update]);
+  const changeRelations = useCallback((relations: MapRelation[]) => {
+    const b = current();
+    change({ ...b, mapRelations: relations.length ? relations : undefined });
+  }, [change, current]);
   const onCamera = useCallback((next: Camera) => {
     cam.current = next;
     setCameraState(next);
@@ -725,6 +818,17 @@ export function Editor({
     applyExpansion(map, { ...map, topics: map.topics.map(t => t.id === id ? { ...t, collapsed } : t) },
       item?.id === map.id ? selectedTopic ?? id : id);
   }
+  function revealRelationTopic(mapId: string, topicId: string) {
+    const b = current(), map = b.items.find(candidate => candidate.id === mapId);
+    if (map?.kind !== 'mind-map') return;
+    if (map.locked) { notice('Mapa bloqueado. Desbloqueie para revelar o destino.'); return; }
+    const path = topicPath(map, topicId);
+    const expanded = new Set(path.slice(0, -1).map(value => value.id));
+    const next = { ...map, topics: map.topics.map(value => expanded.has(value.id) ? { ...value, collapsed: undefined } : value) };
+    change({ ...b, items: b.items.map(item => item.id === map.id ? next : item) });
+    selectItem(map.id, topicId);
+    requestedTopicFocus.current = { mapId: map.id, topicId };
+  }
   function relocate(map: MindMap, id: string, destination: string, placement: Placement, keepSide = false) {
     if (map.locked) {
       notice('Mapa bloqueado. Desbloqueie para mover ramos.');
@@ -791,7 +895,11 @@ export function Editor({
     const b = current(), present = b.items.filter(i => selectedIds.has(i.id)).map(i => i.id);
     if (!present.length) return;
     const removable = unlockedIds(b, present);
-    if (removable.size) change(removeItems(b, removable));
+    if (removable.size) {
+      const removedMaps = new Map(b.items.filter((i): i is MindMap => i.kind === 'mind-map' && removable.has(i.id))
+        .map(map => [map.id, new Set(map.topics.map(topic => topic.id))] as const));
+      change(removeRelationsForTopics(removeItems(b, removable), removedMaps));
+    }
     const kept = present.filter((id) => !removable.has(id));
     setSelection(kept);
     if (kept.length) notice(removable.size
@@ -1149,7 +1257,7 @@ export function Editor({
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || help || presetsOpen || exit || conflict || topicPrompt || outlinePaste || exportDoc || pdfImport || scenePrompt || sceneCoordinates || annotationExit || (e.target instanceof Element && e.target.closest('dialog,[data-minimap]'))) return;
+      if (e.defaultPrevented || help || presetsOpen || exit || conflict || topicPrompt || relationsOpen || outlinePaste || exportDoc || pdfImport || scenePrompt || sceneCoordinates || annotationExit || (e.target instanceof Element && e.target.closest('dialog,[data-minimap]'))) return;
       const target = e.target instanceof Element ? e.target : null,
         editing = !!target?.closest('input,textarea,select,[contenteditable=true]'),
         cmd = e.ctrlKey || e.metaKey;
@@ -1538,6 +1646,7 @@ export function Editor({
           searchHighlight={searchFlash}
           focusMode={!present && mode === 'focus'}
           onToggle={toggleTopic}
+          onRevealRelation={revealRelationTopic}
           current={current}
           change={change}
           onPendingChange={setCanvasPending}
@@ -1801,6 +1910,7 @@ export function Editor({
                       <PenLine size={16} />
                       Renomear tópico
                     </button>
+                    <button type="button" onClick={() => setRelationsOpen(true)}>Relações entre tópicos</button>
                     <select aria-label="Operações do ramo" value="" onChange={event => {
                       const action = event.target.value;
                       if (Object.hasOwn(placementNames, action)) setPlacement(action as PlacementAction);
@@ -2188,6 +2298,10 @@ export function Editor({
       )}
       {topicPrompt && (
         <TopicDialog prompt={topicPrompt} onClose={closeTopicPrompt} onConfirm={confirmTopic} />
+      )}
+      {relationsOpen && item?.kind === 'mind-map' && topic && (
+        <MapRelationsDialog maps={maps} relations={board.mapRelations ?? []}
+          initial={{ mapId: item.id, topicId: topic.id }} onClose={() => setRelationsOpen(false)} onChange={changeRelations} />
       )}
       {conflict && (
         <FileConflictDialog conflict={conflict} filename={entry?.name} name={copyName} setName={setCopyName}

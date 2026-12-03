@@ -12,6 +12,7 @@ import { validPort, validEdgeStyle } from './connections.ts';
 import { styledEdge } from './edge-path.ts';
 import { validShape } from './shapes.ts';
 import { noteMaxTextSize, noteMaxWidth, noteMinWidth, validNotePaper } from './notes.ts';
+import { validBoardRelations } from './map-relations.ts';
 
 export const EXT = '.wbs';
 export const MAX_ARCHIVE = 128 * 1024 * 1024;
@@ -204,7 +205,7 @@ export function remainingImageBytes(board: Board): number {
   return remaining;
 }
 function writeManifest(board: Board, camera: Camera, assets: Record<string, string>) {
-  const { id, title, created, grid, items, scenes, background, snap } = board;
+  const { id, title, created, grid, items, scenes, background, snap, mapRelations } = board;
   if (background !== undefined && (!validBackground(background) || grid !== (background.style !== 'plain'))) throw broken();
   if (snap !== undefined && typeof snap !== 'boolean') throw broken();
   const maps = items.filter((item) => item.kind === 'mind-map');
@@ -216,6 +217,7 @@ function writeManifest(board: Board, camera: Camera, assets: Record<string, stri
   if (!equations.every(isItem)) throw broken();
   if (!notes.every(isItem) || (notes.length && !validObjectIds(items))) throw broken();
   if (scenes && !validScenes(scenes)) throw broken();
+  if (mapRelations?.length && !validBoardRelations(board)) throw broken();
   const hasScenes = !!scenes?.length;
   const transformed=items.filter(item=>item.kind==='image' && (item.crop!==undefined || item.turn!==undefined));
   if(!transformed.every(isItem))throw broken();
@@ -225,7 +227,7 @@ function writeManifest(board: Board, camera: Camera, assets: Record<string, stri
   if(!styled.every(isItem))throw broken();
   const newShapes=items.filter(item=>item.kind==='shape'&&(item.shape==='input-output'||item.shape==='document'));
   if(!newShapes.every(isItem))throw broken();
-  const version = newShapes.length ? 13 : styled.length ? 12 : anchored.length ? 11 : transformed.length ? 10 : equations.length ? 9 : notes.length ? 8
+  const version = mapRelations?.length ? 14 : newShapes.length ? 13 : styled.length ? 12 : anchored.length ? 11 : transformed.length ? 10 : equations.length ? 9 : notes.length ? 8
     : background !== undefined || snap !== undefined ? 7 : captions.some(hasTextBoxStyle) ? 6
     : items.some(item => item.kind === 'ink' && hasInkPressure(item.points)) ? 5
     : items.some(item => item.kind === 'ink' && (item.opacity !== undefined || item.tip !== undefined)) ? 4
@@ -235,6 +237,7 @@ function writeManifest(board: Board, camera: Camera, assets: Record<string, stri
       format: FORMAT,
       version,
       board: { id, title, created, grid, items, assets, ...(hasScenes ? { scenes } : {}),
+        ...(mapRelations?.length ? { mapRelations } : {}),
         ...(background !== undefined ? { background } : {}), ...(snap !== undefined ? { snap } : {}) },
       camera,
     }),
@@ -298,7 +301,7 @@ function readManifest(raw: Uint8Array) {
   if (!object(manifest) || manifest.format !== FORMAT) throw broken();
   const version = manifest.version;
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw broken();
-  if (version <= 13)
+  if (version <= 14)
     return normalizeManifest(manifest, version);
   throw new Error(`O formato .wbs v${version} precisa de uma versão mais recente do WhiteboardStruct.`);
 }
@@ -312,6 +315,7 @@ function normalizeManifest(manifest: Record<string, unknown>, version: number) {
   const media = b.assets === undefined ? {} : b.assets;
   const camera = manifest.camera === undefined ? { ...initialCamera } : manifest.camera;
   const scenes = version === 3 || (version >= 4 && b.scenes !== undefined) ? b.scenes : [];
+  const mapRelations = version >= 14 ? b.mapRelations : undefined;
   if (
     !id(b.id) ||
     !string(b.title, 180) ||
@@ -326,6 +330,7 @@ function normalizeManifest(manifest: Record<string, unknown>, version: number) {
   )
     throw broken();
   if (!validScenes(scenes) || (version < 3 && b.scenes !== undefined)) throw broken();
+  if ((version < 14 && b.mapRelations !== undefined) || (mapRelations !== undefined && !Array.isArray(mapRelations))) throw broken();
   const items = b.items.map(item => item.kind === 'mind-map' ? withBranchSides(item) : item);
   if (version === 1 && items.some((i) => i.kind === 'mind-map')) throw broken();
   if (version < 5 && items.some(item => item.kind === 'ink' && hasInkPressure(item.points))) throw broken();
@@ -339,10 +344,13 @@ function normalizeManifest(manifest: Record<string, unknown>, version: number) {
   if (!validObjectIds(items)) throw broken();
   const shapes = new Set(items.filter((i) => i.kind === 'shape').map((i) => i.id));
   if (items.some((i) => i.kind === 'edge' && (!shapes.has(i.from) || !shapes.has(i.to)))) throw broken();
-  return { board: { id: b.id, title: b.title, created: b.created, grid, items,
+  const board = { id: b.id, title: b.title, created: b.created, grid, items,
     ...(b.background !== undefined ? { background: b.background as NonNullable<Board['background']> } : {}),
     ...(b.snap !== undefined ? { snap: b.snap as boolean } : {}),
-    ...(scenes.length ? { scenes } : {}) }, camera, media };
+    ...(mapRelations !== undefined ? { mapRelations: mapRelations as NonNullable<Board['mapRelations']> } : {}),
+    ...(scenes.length ? { scenes } : {}) };
+  if (mapRelations !== undefined && !validBoardRelations(board)) throw broken();
+  return { board, camera, media };
 }
 
 function readAssets(raw: Uint8Array, items: Item[], media: Record<string, unknown>) {

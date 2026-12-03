@@ -1,10 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Asset, Board, Bounds, Figure, Ink, Item, MindMap, Note, Point } from './model';
+import type { Asset, Board, Bounds, Figure, Ink, Item, MapRelation, MindMap, Note, Point } from './model';
 import { bounds, edges, inkOpacity, inkTipData, labelLines, layoutMindMap, mindMapChildren, paintedInkBounds, pathData, pressureInkPath, topicFontSize, topicLineHeight } from './model';
 import { imageTypes, MAX_IMAGE, validImage } from './archive';
 import { scenePreviewFrame } from './png-size';
 import type { PngFrame } from './png-size';
 import { paintOrder } from './stacking';
+import { mapRelationLines } from './map-relations.ts';
 import { boardFontFamily, captionFont, captionLayout, captionSlant, captionWeight, prepareBoardFonts, textWidth } from './text-box';
 import type { CaptionContent } from './text-box';
 import { noteLayout, notePapers, noteRadius } from './notes';
@@ -339,6 +340,45 @@ export function Scene({ board, focusedTopic, interactive, editingText }: {
     </>
   );
 }
+
+/** Draw cross-topic relationships beneath topic nodes so hierarchy remains legible. */
+export function MapRelationLayer({ board, onReveal }: {
+  board: Pick<Board, 'items' | 'mapRelations'>;
+  onReveal?: (mapId: string, topicId: string) => void;
+}) {
+  const lines = mapRelationLines(board);
+  return <g data-map-relations="" aria-label="Relações entre tópicos">
+    {(board.mapRelations ?? []).flatMap((relation: MapRelation) => {
+      const geometry = lines.get(relation.id);
+      if (!geometry) return [];
+      const { line, fromHidden, toHidden, fromCenter, toCenter } = geometry;
+      const route = line.route, d = route?.d ?? `M${line[0].x} ${line[0].y} L${line[1].x} ${line[1].y}`;
+      const dash = relation.dash === 'solid' ? undefined : '5 4';
+      const distance = Math.hypot(toCenter.x - fromCenter.x, toCenter.y - fromCenter.y) || 1;
+      const unit = { x: (toCenter.x - fromCenter.x) / distance, y: (toCenter.y - fromCenter.y) / distance };
+      return <g key={relation.id} data-map-relation={relation.id}>
+        <path d={d} fill="none" stroke={relation.color} strokeWidth="2" strokeDasharray={dash} pointerEvents="none" />
+        {route?.tips.map((tip, index) => <path key={index} d={`M${tip[0].x} ${tip[0].y} L${tip[1].x} ${tip[1].y} L${tip[2].x} ${tip[2].y} Z`}
+          fill={relation.color} pointerEvents="none" />)}
+        {route?.label && <g pointerEvents="none"><rect x={route.label.x} y={route.label.y} width={route.label.w} height={route.label.h} rx="4" fill="white" />
+          <text fill={relation.color} fontSize="14" fontWeight="600" textAnchor="middle">
+            {route.label.lines.map((value, index) => <tspan key={index} x={route.label!.x + route.label!.w / 2} y={route.label!.y + 18 + index * 18}>{value}</tspan>)}
+          </text></g>}
+        {fromHidden && <RevealBadge x={line[0].x + unit.x * 11} y={line[0].y + unit.y * 11} label={relation.fromTopicId} onClick={() => onReveal?.(relation.fromMapId, relation.fromTopicId)} />}
+        {toHidden && <RevealBadge x={line[1].x + unit.x * 11} y={line[1].y + unit.y * 11} label={relation.toTopicId} onClick={() => onReveal?.(relation.toMapId, relation.toTopicId)} />}
+      </g>;
+    })}
+  </g>;
+}
+
+function RevealBadge({ x, y, label, onClick }: { x: number; y: number; label: string; onClick: () => void }) {
+  return <g role="button" tabIndex={0} data-map-relation-reveal="" aria-label={`Revelar tópico ${label}`}
+    onClick={onClick} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick(); } }}
+    style={{ cursor: 'pointer' }}>
+    <circle cx={x} cy={y} r="10" fill="#fff" stroke="#815bc0" strokeWidth="2" />
+    <text x={x} y={y + 4} textAnchor="middle" fontSize="12" fill="#815bc0" pointerEvents="none">↗</text>
+  </g>;
+}
 async function loadImage(asset: Asset) {
   const url = URL.createObjectURL(new Blob([asset.bytes], { type: asset.mime }));
   const image = new Image();
@@ -417,15 +457,18 @@ function paintedBounds(item: Item, lines: ReturnType<typeof edges>): Bounds | un
 }
 
 type RasterScope = { selection: ReadonlySet<string> } | { clip: Bounds };
-type RasterBoard = Pick<Board, 'items' | 'assets' | 'grid' | 'background'>;
+type RasterBoard = Pick<Board, 'items' | 'assets' | 'grid' | 'background' | 'mapRelations'>;
 function rasterizer(board: RasterBoard, reuseBounds = false) {
   const lines = edges(board);
+  const relationLines = mapRelationLines(board);
+  const relations = board.mapRelations ?? [];
   const boxes = reuseBounds ? new Map<Item, Bounds>() : undefined;
   return (scope?: RasterScope) => {
     const selection = scope && 'selection' in scope ? scope.selection : undefined;
     const clip = scope && 'clip' in scope ? scope.clip : undefined;
     const items = selection ? board.items.filter(i => selection.has(i.id) ||
       (i.kind === 'edge' && selection.has(i.from) && selection.has(i.to))) : board.items;
+    const mapRelations = selection ? relations.filter(relation => selection.has(relation.fromMapId) && selection.has(relation.toMapId)) : relations;
     const visible: Item[] = clip ? [] : items;
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     for (const item of items) {
@@ -443,8 +486,21 @@ function rasterizer(board: RasterBoard, reuseBounds = false) {
       right = Math.max(right, b.x + b.w);
       bottom = Math.max(bottom, b.y + b.h);
     }
+    for (const relation of mapRelations) {
+      const geometry = relationLines.get(relation.id)?.line;
+      if (!geometry) continue;
+      const b = geometry.route ? routeBox(geometry.route) : { x: Math.min(geometry[0].x, geometry[1].x), y: Math.min(geometry[0].y, geometry[1].y),
+        w: Math.abs(geometry[1].x - geometry[0].x), h: Math.abs(geometry[1].y - geometry[0].y) };
+      if (clip) {
+        if (b.x <= clip.x + clip.w && clip.x <= b.x + b.w && b.y <= clip.y + clip.h && clip.y <= b.y + b.h) {
+          left = Math.min(left, b.x); top = Math.min(top, b.y); right = Math.max(right, b.x + b.w); bottom = Math.max(bottom, b.y + b.h);
+        }
+        continue;
+      }
+      left = Math.min(left, b.x); top = Math.min(top, b.y); right = Math.max(right, b.x + b.w); bottom = Math.max(bottom, b.y + b.h);
+    }
     const box = clip ?? (Number.isFinite(left) ? { x: left, y: top, w: right - left, h: bottom - top } : undefined);
-    return { items: visible, lines, box, clip, assets: board.assets, grid: board.grid, background: appearance(board) };
+    return { items: visible, lines, mapRelations, box, clip, assets: board.assets, grid: board.grid, background: appearance(board) };
   };
 }
 
@@ -455,7 +511,7 @@ export function rasterScene(board: RasterBoard, scope?: RasterScope) {
 type RasterScene = ReturnType<typeof rasterScene>;
 // Static exports share the editor's actual glyphs, with all resources supplied locally.
 export function StaticScene({scene,urls,equations}:{scene:RasterScene;urls:Record<string,string>;equations:Record<string,string>}){
-  return <>{paintOrder(scene.items).map(i=><Glyph key={i.id} i={i} line={i.kind==='edge'?scene.lines.get(i.id):undefined} url={i.kind==='image'?urls[i.asset]:undefined} equationSvg={equations[i.id]}/>)}</>;
+  return <><MapRelationLayer board={{ items: scene.items, mapRelations: scene.mapRelations }} />{paintOrder(scene.items).map(i=><Glyph key={i.id} i={i} line={i.kind==='edge'?scene.lines.get(i.id):undefined} url={i.kind==='image'?urls[i.asset]:undefined} equationSvg={equations[i.id]}/>)}</>;
 }
 
 function paintInk(ctx: CanvasRenderingContext2D, ink: Ink) {
@@ -588,6 +644,24 @@ async function paintScene(ctx: CanvasRenderingContext2D, scene: RasterScene) {
     } else {
       drawMindMap(ctx, i);
     }
+    ctx.restore();
+  }
+  const relationLines = mapRelationLines({ items: scene.items, mapRelations: scene.mapRelations });
+  for (const relation of scene.mapRelations) {
+    const route = relationLines.get(relation.id)?.line.route, line = relationLines.get(relation.id)?.line;
+    if (!line) continue;
+    ctx.save();
+    ctx.strokeStyle = relation.color; ctx.fillStyle = relation.color; ctx.lineWidth = edgeStroke;
+    ctx.setLineDash(relation.dash === 'dotted' ? [1, 7] : []);
+    ctx.beginPath();
+    if (route?.control) { const points = route.points; ctx.moveTo(points[0].x, points[0].y); ctx.quadraticCurveTo(route.control.x, route.control.y, points.at(-1)!.x, points.at(-1)!.y); }
+    else if (route) { ctx.moveTo(route.points[0].x, route.points[0].y); route.points.slice(1).forEach(point => ctx.lineTo(point.x, point.y)); }
+    else { ctx.moveTo(line[0].x, line[0].y); ctx.lineTo(line[1].x, line[1].y); }
+    ctx.stroke(); ctx.setLineDash([]);
+    for (const tip of route?.tips ?? []) { ctx.beginPath(); ctx.moveTo(tip[0].x, tip[0].y); ctx.lineTo(tip[1].x, tip[1].y); ctx.lineTo(tip[2].x, tip[2].y); ctx.closePath(); ctx.fill(); }
+    if (route?.label) { const label = route.label; ctx.fillStyle = boardPaper; ctx.fillRect(label.x, label.y, label.w, label.h);
+      ctx.fillStyle = relation.color; ctx.font = '600 14px Barlow, sans-serif'; ctx.textAlign = 'center';
+      label.lines.forEach((value, index) => ctx.fillText(value, label.x + label.w / 2, label.y + 20 + index * 19)); }
     ctx.restore();
   }
 }

@@ -1,6 +1,7 @@
 import { descendants, topicCenter, translatePin } from './map-branches.ts';
 import { effectiveLayout, MAX_MIND_MAP_TOPICS, revealTopic, withBranchSides } from './model.ts';
 import type { Board, MindMap, Point } from './model.ts';
+import { remapDetachedRelationEndpoints } from './map-relations.ts';
 
 export type PlacementAction = 'detach' | 'attach' | 'pin' | 'unpin';
 export const placementNames = { detach: 'Destacar ramo', attach: 'Anexar a um tópico',
@@ -26,7 +27,8 @@ export function detachBranch(board: Board, map: MindMap, id: string, newId: stri
     : translatePin(t, -center.x, -center.y));
   const detached = withBranchSides({ ...map, ...at, id: newId, rootId: id, layoutMode: effectiveLayout(map, id), topics });
   const remaining = replace(board, { ...map, topics: map.topics.filter(t => !ids.has(t.id)) });
-  return { ...remaining, items: [...remaining.items, detached] };
+  const relations = remapDetachedRelationEndpoints(board.mapRelations, map.id, detached, ids);
+  return { ...remaining, items: [...remaining.items, detached], ...(relations ? { mapRelations: relations } : {}) };
 }
 
 export function attachMap(board: Board, source: MindMap, targetId: string, parentId: string, before?: string): Board {
@@ -45,5 +47,10 @@ export function attachMap(board: Board, source: MindMap, targetId: string, paren
     : { ...translatePin(t, source.x - target.x, source.y - target.y), side: undefined });
   const topics = [...target.topics.slice(0, index), ...moved, ...target.topics.slice(index)];
   const merged = revealTopic(withBranchSides({ ...target, topics }), source.rootId);
-  return { ...board, items: board.items.filter(i => i.id !== source.id).map(i => i.id === targetId ? merged : i) };
+  const relations = board.mapRelations?.map(relation => ({ ...relation,
+    ...(relation.fromMapId === source.id && { fromMapId: targetId }),
+    ...(relation.toMapId === source.id && { toMapId: targetId }),
+  }));
+  return { ...board, items: board.items.filter(i => i.id !== source.id).map(i => i.id === targetId ? merged : i),
+    ...(relations ? { mapRelations: relations } : {}) };
 }
