@@ -15,8 +15,6 @@ FIXTURE = Path(__file__).parent / "fixtures" / "whiteboardstruct-0.1.0.wbs"
 MIME = "application/vnd.openstruct.whiteboard"
 APP_ID = "br.com.openstruct.whiteboardstruct"
 WINDOWS = sys.platform == "win32"
-# Only the disposable Windows runner opts in to the local WebView2 inspector.
-WINDOWS_CDP_PORT = 9467
 PDF_BOOKMARK = "PDFs de teste do WhiteboardStruct"
 
 
@@ -159,43 +157,28 @@ class WindowsWindow:
         return item.get_value() if item is not None else None
 
     def choose_file(self, path):
-        subprocess.run(["node", "--input-type=module", "-e", r"""
-const [port, path] = process.argv.slice(1);
-const base = `http://127.0.0.1:${port}`;
-const targets = await (await fetch(base + '/json/list')).json();
-const candidates = targets.filter(target => target.type === 'page' && /^https?:\/\/tauri\.localhost(?:\/|$)/.test(target.url));
-if (candidates.length !== 1) throw new Error('WebView de teste não encontrado');
-const socket = new WebSocket(candidates[0].webSocketDebuggerUrl);
-const watchdog = setTimeout(() => { console.error('Tempo esgotado ao preencher o arquivo de teste'); process.exit(1); }, 10000);
-const ready = new Promise((resolve, reject) => {
-  socket.addEventListener('open', resolve, { once: true });
-  socket.addEventListener('error', reject, { once: true });
-});
-let id = 0;
-function send(method, params = {}) {
-  return new Promise((resolve, reject) => {
-    const current = ++id;
-    function answer({ data }) {
-      const reply = JSON.parse(data);
-      if (reply.id !== current) return;
-      socket.removeEventListener('message', answer);
-      if (reply.error) reject(new Error(reply.error.message));
-      else resolve(reply.result);
-    }
-    socket.addEventListener('message', answer);
-    socket.send(JSON.stringify({ id: current, method, params }));
-  });
-}
-try {
-  await ready;
-  const { root } = await send('DOM.getDocument');
-  const { nodeId } = await send('DOM.querySelector', {
-    nodeId: root.nodeId, selector: 'input[type="file"][aria-label="Arquivo PDF para importação"]',
-  });
-  if (!nodeId) throw new Error('Campo de PDF não encontrado');
-  await send('DOM.setFileInputFiles', { nodeId, files: [path] });
-} finally { clearTimeout(watchdog); socket.close(); }
-        """, str(WINDOWS_CDP_PORT), str(path)], check=True, timeout=20)
+        from pywinauto import Desktop
+        from pywinauto.keyboard import send_keys
+        import win32api
+        import win32gui
+
+        desktop = Desktop(backend="win32")
+        trigger = until(lambda: self.find("Importar páginas de PDF"), "ação de importação de PDF")
+        # The HTML picker requires a real click with a user gesture.
+        trigger.click_input()
+
+        def chooser():
+            handle = win32gui.GetForegroundWindow()
+            if handle and win32gui.GetClassName(handle) == "#32770":
+                return desktop.window(handle=handle).wrapper_object()
+            return None
+
+        dialog = until(chooser, "seletor de arquivo em primeiro plano")
+        dialog.set_focus()
+        # Normalize DOS short paths, then quote any pywinauto metacharacters.
+        filename = win32api.GetLongPathName(str(path))
+        literal = "".join("{" + char + "}" if char in "+^%~{}()" else char for char in filename)
+        send_keys("%n^a" + literal + "{ENTER}", with_spaces=True)
 
     def diagnostics(self):
         for window in self.desktop.windows(title_re=".*WhiteboardStruct.*"):
@@ -230,9 +213,7 @@ def launch(path):
 def integrate(package, root, sample):
     if WINDOWS:
         import winreg
-        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
-            f"--force-renderer-accessibility --remote-debugging-address=127.0.0.1 --remote-debugging-port={WINDOWS_CDP_PORT}"
-        )
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--force-renderer-accessibility"
         subprocess.run([str(package), "/S"], check=True, timeout=150)
         with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, ".wbs") as key:
             assert winreg.QueryValueEx(key, "")[0] == "WhiteboardStruct.Board"
@@ -266,7 +247,7 @@ def check_pdf(ui, root, saved):
     ui.click("Selecionar tudo")
     until(lambda: ui.find("3 páginas selecionadas", contains=True), "seleção atualizada no diálogo de PDF")
     ui.click("Importar páginas")
-    until(lambda: ui.find("3 páginas importadas", contains=True), "importação offline no WebView instalado")
+    until(lambda: ui.find("apostila-nativa · página 3"), "fundo importado no WebView instalado")
     ui.click("Salvar")
 
     def document():
@@ -288,9 +269,9 @@ def check_pdf(ui, root, saved):
     until(lambda: ui.find("Novo quadro"), "biblioteca após a importação")
     launch(saved)
     until(lambda: ui.title() == "Aula da biblioteca", "reabertura sem o PDF de origem")
+    until(lambda: ui.find("apostila-nativa · página 3"), "nome acessível de página reaberta")
     ui.click("Cenas")
     ui.click("Ir para cena apostila-nativa · página 3")
-    until(lambda: ui.find("apostila-nativa · página 3", contains=True), "nome acessível de página reaberta")
     print("PDF local importado e quadro reaberto sem o arquivo de origem.", flush=True)
 
 
