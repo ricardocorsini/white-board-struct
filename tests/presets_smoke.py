@@ -110,6 +110,7 @@ def check_presets(browser, url, output, capture=False):
         if capture:
             page.screenshot(path=output / "estojo-apresentacao-390.png")
         canvas.press("Escape")
+        expect(button(page, "Apresentar")).to_be_focused()
         expect(canvas.locator('[data-selection-box="1"]')).to_have_count(1)
         expect(page.get_by_label("Pontas da caneta")).to_have_value("both")
         expect(button(page, "Desfazer")).to_be_disabled()

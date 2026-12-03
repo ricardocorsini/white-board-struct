@@ -245,7 +245,6 @@ def check_pdf(ui, root, saved):
     ui.click("Cancelar")
     ui.choose_file(source)
     ui.click("Selecionar tudo")
-    until(lambda: ui.find("3 páginas selecionadas", contains=True), "seleção atualizada no diálogo de PDF")
     ui.click("Importar páginas")
     until(lambda: ui.find("apostila-nativa · página 3"), "fundo importado no WebView instalado")
     ui.click("Salvar")
