@@ -15,6 +15,9 @@ FIXTURE = Path(__file__).parent / "fixtures" / "whiteboardstruct-0.1.0.wbs"
 MIME = "application/vnd.openstruct.whiteboard"
 APP_ID = "br.com.openstruct.whiteboardstruct"
 WINDOWS = sys.platform == "win32"
+# Only the disposable Windows runner opts in to the local WebView2 inspector.
+WINDOWS_CDP_PORT = 9467
+PDF_BOOKMARK = "PDFs de teste do WhiteboardStruct"
 
 
 def until(probe, description, seconds=55):
@@ -99,69 +102,38 @@ class LinuxWindow:
         x11, xtst = c.CDLL("libX11.so.6"), c.CDLL("libXtst.so.6")
         x11.XOpenDisplay.argtypes = [c.c_char_p]
         x11.XOpenDisplay.restype = c.c_void_p
-        x11.XStringToKeysym.argtypes = [c.c_char_p]
-        x11.XStringToKeysym.restype = c.c_ulong
-        x11.XKeysymToKeycode.argtypes = [c.c_void_p, c.c_ulong]
-        x11.XKeysymToKeycode.restype = c.c_ubyte
-        xtst.XTestFakeKeyEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
-        x11.XDefaultRootWindow.argtypes = [c.c_void_p]
-        x11.XDefaultRootWindow.restype = c.c_ulong
-        x11.XQueryTree.argtypes = [c.c_void_p, c.c_ulong, c.POINTER(c.c_ulong), c.POINTER(c.c_ulong),
-                                  c.POINTER(c.POINTER(c.c_ulong)), c.POINTER(c.c_uint)]
-        x11.XFetchName.argtypes = [c.c_void_p, c.c_ulong, c.POINTER(c.c_char_p)]
-        x11.XFree.argtypes = [c.c_void_p]
-        x11.XSetInputFocus.argtypes = [c.c_void_p, c.c_ulong, c.c_int, c.c_ulong]
+        xtst.XTestFakeMotionEvent.argtypes = [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_ulong]
+        xtst.XTestFakeButtonEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
         x11.XSync.argtypes = [c.c_void_p, c.c_int]
         x11.XCloseDisplay.argtypes = [c.c_void_p]
         display = x11.XOpenDisplay(None)
         assert display, "display X11 indisponível"
-        def keys(*names):
-            codes = [x11.XKeysymToKeycode(display, x11.XStringToKeysym(name.encode())) for name in names]
-            assert all(codes), names
-            for code in codes:
-                xtst.XTestFakeKeyEvent(display, code, 1, 0)
-            for code in reversed(codes):
-                xtst.XTestFakeKeyEvent(display, code, 0, 0)
-            x11.XSync(display, 0)
 
-        def matching_window():
-            root, parent, children, total = c.c_ulong(), c.c_ulong(), c.POINTER(c.c_ulong)(), c.c_uint()
-            assert x11.XQueryTree(display, x11.XDefaultRootWindow(display), c.byref(root), c.byref(parent),
-                                  c.byref(children), c.byref(total))
-            try:
-                for index in reversed(range(total.value)):
-                    title = c.c_char_p()
-                    if x11.XFetchName(display, children[index], c.byref(title)) and title.value:
-                        name = title.value.decode('utf-8', 'replace')
-                        x11.XFree(title)
-                        if name == chooser.name:
-                            return children[index]
-            finally:
-                if children:
-                    x11.XFree(children)
-            return None
-
-        def location():
+        def point(names):
             todo = list(chooser)
             while todo:
                 item = todo.pop()
                 if item is None:
                     continue
                 todo.extend(item)
-                state = item.getState()
-                if state.contains(pyatspi.STATE_EDITABLE) and state.contains(pyatspi.STATE_SHOWING):
-                    if state.contains(pyatspi.STATE_FOCUSED) or "location" in (item.name or "").lower():
-                        return item.queryEditableText()
+                if item.name not in names or not item.getState().contains(pyatspi.STATE_SHOWING):
+                    continue
+                rect = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                if rect.width > 0 and rect.height > 0 and rect.x >= 0 and rect.y >= 0:
+                    return rect.x + rect.width // 2, rect.y + rect.height // 2
             return None
 
-        try:
-            native = until(matching_window, "janela do seletor GTK")
-            x11.XSetInputFocus(display, native, 2, 0)
+        def click(names):
+            x, y = until(lambda: point(names), " / ".join(names))
+            xtst.XTestFakeMotionEvent(display, -1, x, y, 0)
+            xtst.XTestFakeButtonEvent(display, 1, 1, 0)
+            xtst.XTestFakeButtonEvent(display, 1, 0, 0)
             x11.XSync(display, 0)
-            keys("Control_L", "l")
-            entry = until(location, "campo de caminho no seletor de PDF")
-            assert entry.setTextContents(str(path)), path
-            keys("Return")
+
+        try:
+            click((PDF_BOOKMARK,))
+            click((path.name, path.stem))
+            click(("Open", "Abrir"))
         finally:
             x11.XCloseDisplay(display)
 
@@ -187,27 +159,50 @@ class WindowsWindow:
         return item.get_value() if item is not None else None
 
     def choose_file(self, path):
-        from pywinauto import Desktop
-        from pywinauto.keyboard import send_keys
+        subprocess.run(["node", "--input-type=module", "-e", r"""
+const [port, path] = process.argv.slice(1);
+const base = `http://127.0.0.1:${port}`;
+const targets = await (await fetch(base + '/json/list')).json();
+const candidates = targets.filter(target => target.type === 'page' && /^https?:\/\/tauri\.localhost(?:\/|$)/.test(target.url));
+if (candidates.length !== 1) throw new Error('WebView de teste não encontrado');
+const socket = new WebSocket(candidates[0].webSocketDebuggerUrl);
+const watchdog = setTimeout(() => { console.error('Tempo esgotado ao preencher o arquivo de teste'); process.exit(1); }, 10000);
+const ready = new Promise((resolve, reject) => {
+  socket.addEventListener('open', resolve, { once: true });
+  socket.addEventListener('error', reject, { once: true });
+});
+let id = 0;
+function send(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const current = ++id;
+    function answer({ data }) {
+      const reply = JSON.parse(data);
+      if (reply.id !== current) return;
+      socket.removeEventListener('message', answer);
+      if (reply.error) reject(new Error(reply.error.message));
+      else resolve(reply.result);
+    }
+    socket.addEventListener('message', answer);
+    socket.send(JSON.stringify({ id: current, method, params }));
+  });
+}
+try {
+  await ready;
+  const { root } = await send('DOM.getDocument');
+  const { nodeId } = await send('DOM.querySelector', {
+    nodeId: root.nodeId, selector: 'input[type="file"][aria-label="Arquivo PDF para importação"]',
+  });
+  if (!nodeId) throw new Error('Campo de PDF não encontrado');
+  await send('DOM.setFileInputFiles', { nodeId, files: [path] });
+} finally { clearTimeout(watchdog); socket.close(); }
+        """, str(WINDOWS_CDP_PORT), str(path)], check=True, timeout=20)
 
-        native = Desktop(backend="win32")
-        previous = {window.handle for window in native.windows()}
-        # WebView2 requires a trusted gesture to open an HTML file input.
-        trigger = until(lambda: self.find("Importar páginas de PDF"), "botão de importação de PDF")
-        trigger.click_input()
-
-        def dialog():
-            for window in native.windows(class_name="#32770"):
-                if window.handle not in previous and window.is_visible():
-                    return window
-            return None
-
-        picker = until(dialog, "janela de seleção de PDF no Windows")
-        picker.set_focus()
-        # The standard file dialog opens with its filename field focused.
-        send_keys('^a')
-        send_keys(str(path), with_spaces=True, vk_packet=True)
-        send_keys('{ENTER}')
+    def diagnostics(self):
+        for window in self.desktop.windows(title_re=".*WhiteboardStruct.*"):
+            for item in window.descendants():
+                label = item.element_info.name or ""
+                if label:
+                    print(item.element_info.control_type, ascii(label[:180]), flush=True)
 
 
 def make_lesson(path, title, version=1):
@@ -235,7 +230,9 @@ def launch(path):
 def integrate(package, root, sample):
     if WINDOWS:
         import winreg
-        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--force-renderer-accessibility"
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+            f"--force-renderer-accessibility --remote-debugging-address=127.0.0.1 --remote-debugging-port={WINDOWS_CDP_PORT}"
+        )
         subprocess.run([str(package), "/S"], check=True, timeout=150)
         with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, ".wbs") as key:
             assert winreg.QueryValueEx(key, "")[0] == "WhiteboardStruct.Board"
@@ -246,6 +243,9 @@ def integrate(package, root, sample):
     app.chmod(0o755)
     os.environ.update(XDG_DATA_HOME=str(root / "data"), XDG_CONFIG_HOME=str(root / "config"),
                       APPIMAGE_EXTRACT_AND_RUN="1", NO_AT_BRIDGE="0")
+    bookmarks = root / "config" / "gtk-3.0" / "bookmarks"
+    bookmarks.parent.mkdir(parents=True)
+    bookmarks.write_text(f"{(root / 'pdfs').as_uri()} {PDF_BOOKMARK}\n", encoding="utf-8")
     subprocess.run([str(app), "--integrar"], check=True, timeout=120)
     assert MIME in subprocess.check_output(["gio", "info", "-a", "standard::content-type", str(sample)], text=True)
     assert APP_ID + ".desktop" in subprocess.check_output(["xdg-mime", "query", "default", MIME], text=True)
@@ -253,12 +253,14 @@ def integrate(package, root, sample):
 
 
 def check_pdf(ui, root, saved):
-    restricted, source = root / "restrito.pdf", root / "apostila-nativa.pdf"
+    folder = root / "pdfs"
+    restricted, source = folder / "restrito.pdf", folder / "apostila-nativa.pdf"
     restricted.write_bytes(class_pdf(password="senha"))
     original = class_pdf(total=3)
     source.write_bytes(original)
     ui.choose_file(restricted)
     until(lambda: ui.find("PDF é protegido por senha", contains=True), "diagnóstico de senha do PDF local")
+    print("Diagnóstico de senha confirmado no WebView instalado.", flush=True)
     ui.click("Cancelar")
     ui.choose_file(source)
     ui.click("Selecionar tudo")
@@ -289,11 +291,13 @@ def check_pdf(ui, root, saved):
     ui.click("Cenas")
     ui.click("Ir para cena apostila-nativa · página 3")
     until(lambda: ui.find("apostila-nativa · página 3", contains=True), "nome acessível de página reaberta")
+    print("PDF local importado e quadro reaberto sem o arquivo de origem.", flush=True)
 
 
 def check(package, root):
     library = root / "Biblioteca"
     library.mkdir()
+    (root / "pdfs").mkdir()
     external = root / "Aula – seção 2.wbs"
     member = library / external.name
     invalid = root / "Versão futura.wbs"
@@ -338,8 +342,7 @@ def check(package, root):
         assert len(list(library.glob("*.wbs"))) == 2
         print("Pacote verificado com abertura inicial e segunda ativação, cancelamento, cópia, descarte e versão incompatível.")
     except Exception:
-        if not WINDOWS:
-            ui.diagnostics()
+        ui.diagnostics()
         raise
     finally:
         if old is None:
